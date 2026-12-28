@@ -1201,12 +1201,12 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
     iris = mix(iris, iris * vec3(1.4, .95, .55) + vec3(.006, .0025, 0), .5 * (1.0 - smoothstep(ring - .10, ring + .10, r)));
     iris *= 1.0 + sharp * .35 * smoothstep(.62, .8, coreGrain(vec3(at * 7.0, 19.0))) * (1.0 - smoothstep(.75, .9, r));
     iris *= 1.0 - .86 * smoothstep(.76, 1.0, r);
-    iris = mix(vec3(.0015), iris, smoothstep(pupil - .5 * w - .015, pupil + .5 * w + .02, r));
+    iris = mix(vec3(.0015), iris, smoothstep(pupil - .5 * w - .05, pupil + .5 * w + .06, r));
     float veins = smoothstep(.80, 1.0, 1.0 - abs(coreGrain(vec3(uv * vec2(1.1, 3.2) + 2.0 * coreGrain(vec3(uv * 1.3, 3.0)), 7.0)) - .5) * 5.0) * smoothstep(1.25, 2.0, far) * sharp;
-    vec3 white = mix(vec3(.59, .54, .50), vec3(.60, .37, .31), smoothstep(1.45, 2.15, abs(uv.x)) * .75);
+    vec3 white = mix(vec3(.50, .46, .43), vec3(.60, .37, .31), smoothstep(1.45, 2.15, abs(uv.x)) * .75);
     white = mix(white, vec3(.60, .24, .20), .33 * veins);
     white *= mix(vec3(.80, .86, .95), vec3(1.0), smoothstep(.98, 1.25, far));
-    float edge = smoothstep(.93 - w * .5, 1.05 + w * .5, far);
+    float edge = smoothstep(.86 - w * .5, 1.12 + w * .5, far);
     base = mix(iris, white, edge);
     // The lids and lashes keep most of the light off the top of an eye and out of its corners.
     float lidded = 1.0 - .74 * smoothstep(-.15, .62, uv.y), corner = 1.0 - .5 * smoothstep(1.05, 2.2, abs(uv.x));
