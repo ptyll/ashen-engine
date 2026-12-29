@@ -64,7 +64,7 @@ def pose_scene(scene, card=None):
             key = make, id(mesh.rest), mesh.bones.shape, mesh.bones.tobytes()
             key = make, id(mesh.rest), mesh.bones.shape, mesh.bones.tobytes()
             if key not in shared:
-                shared[key] = make(mesh)
+                shared[key] = make(mesh, card) if make is proxy else make(mesh)
             item = copy(item)
             item.mesh = shared[key]
         result.objects.append(item)
