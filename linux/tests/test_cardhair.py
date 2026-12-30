@@ -21,7 +21,13 @@ class CardHair(Sculpted):
         bind["loose"] = np.where(rng.random(len(bind)) < .1, 0, rng.random(len(bind)))
         bind["fall"] = rng.uniform(.004, .5, len(bind))
         bind["own"] = rng.integers(0, 65536, len(bind))
-        fur.bind = bind
+        cls.change(fur, "bind", bind)
+
+    @classmethod
+    def change(cls, mesh, name, value):
+        """Change a mesh for this class only: other tests build the same sculpture and are handed the same meshes."""
+        cls.addClassCleanup(setattr, mesh, name, getattr(mesh, name))
+        setattr(mesh, name, value)
 
     def renderer(self, card):
         from ashen_core.renderer import Renderer
@@ -268,10 +274,11 @@ class CardFaces(CardHair):
             bind["loose"] = np.where(rng.random(len(bind)) < .3, 0, .4*rng.random(len(bind)))
             bind["fall"] = rng.uniform(.004, .1, len(bind))
             bind["own"] = rng.integers(0, 65536, len(bind))
-            mesh.bind = bind
+            cls.change(mesh, "bind", bind)
         collar = cls.made.meshes["collar"]
-        collar.normals = collar.normals.copy()
-        collar.normals[::97] = 0
+        normals = collar.normals.copy()
+        normals[::97] = 0
+        cls.change(collar, "normals", normals)
 
     def renderer(self, card, shapes=False, skin=False):
         from ashen_core import cardhair
