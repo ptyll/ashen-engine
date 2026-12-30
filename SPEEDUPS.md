@@ -26,6 +26,10 @@ Offered before and taken in, so not new here: each turn spread over a limb worke
 
 Where `ASHEN_THREE_POSES` and the card meet, a frame whose parts the card bends is posed in full.
 
+## Known problem
+
+With the card parts merged in, five tests of `test_sculpt` fail in the whole test run when `test_cardhair` has run before them in the same process. On its own `test_sculpt` passes. The cause is being looked for. The card switches are off unless set.
+
 ## Not verified
 
 - This combination on a graphics card. The parts were tried on an RTX 4090 before they were put together and moved to today's `main`.
