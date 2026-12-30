@@ -1,6 +1,6 @@
 # Speed-ups for Linux, together in one branch
 
-Merged on 30 December 2026 on top of `main` 2d79581c. **The tests of this state are still running.**
+Merged on 30 December 2026 on top of `main` 2d79581c. The whole test run of the Linux checks passes on this state as far as `main` does on the same machine: 492 tests, the 37 that fail there fail on `main` as well. With no variable set, a walking sculpture (two frames) and `examples/portrait.py` (one frame) give the same pictures as `main`, to the bit, at 320×180. All of it ran on llvmpipe, without a graphics card.
 
 ## Already in `main`
 
