@@ -358,6 +358,11 @@ def swarm_materials(out, rows, finish=None):
         out[..., 7] += glow
 
 
+def row_width(optics, data, matter, local):
+    """How many numbers a row of a corner has."""
+    return 15+optics+4*data+4*matter+3*local
+
+
 def _rows(item, width, optics, data):
     """The material of an item, or of each copy in a swarm, as it goes into every corner."""
     out = np.zeros((getattr(item, "count", 1), width), "f4")
@@ -445,7 +450,7 @@ def flatten(scene, shadows=True, local=False, optics=False, data=False, matter=F
     many rows an item gets, for corners that meet in a point can share one.
     """
     own = 15+optics
-    width = own+4*data+4*matter+3*local
+    width = row_width(optics, data, matter, local)
     if not optics:
         scene = visible_ranges(scene)
     else:
@@ -491,7 +496,8 @@ def flatten(scene, shadows=True, local=False, optics=False, data=False, matter=F
             count = stop-i
         end = start + size*(stop-i)
         chunk = vertices[start:end]
-        if optics and isinstance(mesh, Figure) and not hasattr(mesh, "rule") and not hasattr(mesh, "damp"):
+        if optics and isinstance(mesh, Figure) and not hasattr(mesh, "rule") and not hasattr(mesh, "damp") and not (
+                hasattr(mesh, "card") and getattr(mesh, "alive", 0) != 11):      # a card that bends it measures its lips
             inside = once_for(mesh.surface, lips)
             if inside is not None:
                 # Both corner packers lose the indices of the lips. Keep the shared finish for later poses.
@@ -499,7 +505,10 @@ def flatten(scene, shadows=True, local=False, optics=False, data=False, matter=F
                 item.mesh = mesh = copy(mesh)
                 mesh.surface = mesh.surface.copy()
                 held_open(mesh.surface, mesh.positions, inside, .00001)
-        if fill and stop == i+1 and fill(vertices, start, end, item, _rows(item, width, optics, data)):
+        if fill and stop == i+1 and (made := fill(vertices, start, end, item, _rows(item, width, optics, data))):
+            if made == "complete":      # these rows come from elsewhere, finished
+                _normalize(vertices[pending:start, 3:6])
+                pending = end
             start = end
             continue
         if swarm:
