@@ -1,6 +1,6 @@
 # Speed-ups for Linux, together in one branch
 
-Merged on 30 December 2026 on top of `main` ae1902fd. **The full tests of this combination are still running**; each part was tested on its own, as said below.
+Merged on 30 December 2026 on top of `main` ae1902fd. The whole test run of the Linux checks passes on this combination as far as `main` does on the same machine: 466 tests, the 37 that fail there fail on `main` as well. It ran on llvmpipe, without a graphics card.
 
 ## Already in `main`
 
