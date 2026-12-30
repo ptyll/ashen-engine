@@ -13,6 +13,16 @@ from test_sculpt import BENT, Sculpted
 class CardHair(Sculpted):
     @classmethod
     def setUpClass(cls):
+        # What these tests do to the sculpture, and what is worked out from it and kept on its meshes, must not reach the
+        # tests that come after: build() hands everybody the same meshes until it is made to forget them.
+        from studio import sculpture
+
+        def forget():
+            sculpture.planned.cache_clear()
+            sculpture._build.__wrapped__.cache_clear()
+
+        forget()
+        cls.addClassCleanup(forget)
         super().setUpClass()
         # Fur lies close. Let locks of it hang loose and long, as the hair of a person does.
         cls.made.at(1.3, pose=BENT)         # ties the fur to the bones
@@ -21,13 +31,7 @@ class CardHair(Sculpted):
         bind["loose"] = np.where(rng.random(len(bind)) < .1, 0, rng.random(len(bind)))
         bind["fall"] = rng.uniform(.004, .5, len(bind))
         bind["own"] = rng.integers(0, 65536, len(bind))
-        cls.change(fur, "bind", bind)
-
-    @classmethod
-    def change(cls, mesh, name, value):
-        """Change a mesh for this class only: other tests build the same sculpture and are handed the same meshes."""
-        cls.addClassCleanup(setattr, mesh, name, getattr(mesh, name))
-        setattr(mesh, name, value)
+        fur.bind = bind
 
     def renderer(self, card):
         from ashen_core.renderer import Renderer
@@ -274,11 +278,10 @@ class CardFaces(CardHair):
             bind["loose"] = np.where(rng.random(len(bind)) < .3, 0, .4*rng.random(len(bind)))
             bind["fall"] = rng.uniform(.004, .1, len(bind))
             bind["own"] = rng.integers(0, 65536, len(bind))
-            cls.change(mesh, "bind", bind)
+            mesh.bind = bind
         collar = cls.made.meshes["collar"]
-        normals = collar.normals.copy()
-        normals[::97] = 0
-        cls.change(collar, "normals", normals)
+        collar.normals = collar.normals.copy()
+        collar.normals[::97] = 0
 
     def renderer(self, card, shapes=False, skin=False):
         from ashen_core import cardhair
