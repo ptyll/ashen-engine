@@ -22,7 +22,7 @@ from scipy.sparse import coo_matrix, csr_matrix, diags
 from scipy.sparse.linalg import splu
 from scipy.spatial import cKDTree
 
-from . import bones as bones_, clay as clay_, elbow, faces, human, match as match_, rig, shapes as shapes_, hair as strands, whole as whole_, haircut, hairwords, tress
+from . import bones as bones_, clay as clay_, elbow, faces, gown, human, match as match_, rig, shapes as shapes_, hair as strands, whole as whole_, haircut, hairwords, tress
 from .bones import BIND, FACE, Bent, Binding, lumps, outer, smooth, told
 from .clay import LOOKS, VERBS, VIEWS, Clay, Skin, creased, held, keep, normals, pieces, sound, read as fetch
 from .crew import each, hands
@@ -47,7 +47,7 @@ CODE, FIT = (hashlib.sha1(b"".join(Path(q).read_bytes() for q in made)).hexdiges
 PROBE = np.stack(np.meshgrid(np.linspace(-40, 40, 9), np.linspace(-20, 20, 7), np.linspace(0, 190, 24), indexing="ij"), -1).reshape(-1, 3)      # where a change of shape is looked at to know it again
 PLAIN = {"look", "made", "color", "from", "worn", "slack", "stiff", "gap", "grow", "on", "length", "part", "wave", "sweep", "volume", "count", "lie", "width", "vane", "spread", "curl", "bun", "ponytail", "locks", "guides", "loose", "drawn", "streaks",
          "eye", "lids", "size", "iris", "gaze", "pupil", "mirror", "roughness", "metalness", "grain", "finest", "coarse", "whole"}
-FEATURES = {"mouth", "lips", "curve", "teeth", "blink", "brow"}      # settings of what a face moves. Strokes may still go by these names
+FEATURES = {"mouth", "lips", "curve", "teeth", "blink", "brow", "hangs", "folds"}      # settings of what a face moves or of cloth. Strokes may still go by these names
 SKINS = (*LOOKS, "matte", "metal", "gloss")
 PERSON = {"measures": {"jaw": 0.97, "cheeks": 1.05, "full": 0.45, "nose": 0.88, "lips": 1.1, "build": 1.0, "waist": 0.97, "hips": 1.0, "shoulders": 0.9, "bust": 1.0, "smile": 0.16, "oil": 1.5}, "proportions": {"legs": 1.03}, "parts": {
     "skin": {"from": "body", "look": "skin", "color": "#c98a6a"}, "eyes": {"eye": [3.12, -7.0, human.EYES], "iris": .6, "color": "#4a4026", "mirror": True},
@@ -59,7 +59,7 @@ BLANK = {"parts": {"body": {"look": "matte", "color": "#b8a48c", "middle": {"add
 WORDS = {"verbs": "add, cut and keep shape it; swell, crease and rough work its surface, rough with grain size and kind smooth, fine, folds or plates (scales, cobbles); paint colours it; hollow leaves a wall of so many cm; turned spins an outline and rail draws one along a path; open and hold are for a worn part",
          "shapes": "ball at size turn | limb path [[x,y,z,radius],...] | block at size round | loft rows [[z, half width, front y, back y],...] | plate outline thick | web paths thick sag, a skin stretched over two or more lines | plane at away | wrap of out",
          "options": "soft blends, edge makes the line where two shapes meet a bevel, round, seam or bead soft cm wide, repeat {count, step, turn} makes rows, rings and spirals, mirror repeats it on the other side, on front/back/left/right/top/bottom draws points as [across, up] and finds the surface, width and strength fade it, color and look change it",
-         "parts": "look is "+", ".join(SKINS)+". made instead is any material of a scene, such as rust or {\"like\": \"oak\", \"wish\": \"old\"}, for a part or one stroke. eye [x,y,z] sets eyes with their own lids (lids from 0 bare to 1 shut, iris is its size, gaze [right, up] in degrees), grow fur, hair or beard covers a part, worn [part] hangs cloth on it",
+         "parts": "look is "+", ".join(SKINS)+". made instead is any material of a scene, such as rust or {\"like\": \"oak\", \"wish\": \"old\"}, for a part or one stroke. eye [x,y,z] sets eyes with their own lids (lids from 0 bare to 1 shut, iris is its size, gaze [right, up] in degrees), grow fur, hair or beard covers a part, worn [part] hangs cloth on it, hangs true moves a skirt or gown as cloth, held at its top edge, with folds as it is modeled or so many of them",
          "match": "match {name: {picture: file, box: [left, top, right, bottom], points: {place: [x, y]}, edges: [[[x, y], ...]], paint: true}} shapes it until every named place lies where the picture has it, over several pictures at once, then takes their colours. A picture named body shows the whole figure: mark its joints, name the limb of each edge, and it takes the pose, proportions, flesh and colours from there. More views of the same stance get \"same\": \"body\" and \"from\": right, back, left or degrees. spots {name: [x, y, z]} names places of your own, and whole: true keeps a hard part such as glasses from bending",
          "shift": "shift {place: [x, y, z]} sends named places of the face, or spots of your own, that many centimetres from where they are, and all between them follows smoothly on both sides. The best way to change a face: {\"chin\": [0, -0.3, 0.2], \"left eye outer\": [0.3, 0, 0.1]}",
          "shapes": "shapes {smile: {shift, push, tint}} are other forms it can take, measured from this one. A scene blends them with \"shapes\": {\"smile\": 0.8} on the object, or with a track",
@@ -167,7 +167,7 @@ def traced(doc, made, m, drawn):
 
 
 def person(doc): return next((n for n, p in doc["parts"].items() if p.get("from") == "body"), None)
-def main(doc, made): return person(doc) or max((n for n in made if not doc["parts"].get(n, {}).get("grow")), key=lambda n: float(np.prod(np.ptp(made[n][0], axis=0))))
+def main(doc, made): return person(doc) or max((n for n in made if not doc["parts"].get(n, {}).get("grow")), key=lambda n: (not gown.wanted(doc["parts"].get(n, {})), float(np.prod(np.ptp(made[n][0], axis=0)))))
 
 
 def places(doc, made, m):
@@ -250,6 +250,8 @@ def settings(n, p):
     """Say what is wrong with the settings of a part."""
     if not isinstance(p.get("on", ""), str): raise Problem(f"set.{n}.on", "Name the one part it goes on")
     if has(p, "mouth") and p["mouth"] is not True and not fits(p["mouth"], (3,)): raise Problem(f"set.{n}.mouth", "Give the middle of the lips as [x, y, z], or true for a person's own lips")
+    if has(p, "hangs") and (not (p["hangs"] is True or p["hangs"] == "hips") or not solid(p) or p.get("worn")): raise Problem(f"set.{n}.hangs", "hangs: true goes on a part with a shape of its own that is not worn, such as a skirt. It is held at its top edge, round the hips")
+    if has(p, "folds") and (not gown.wanted(p) or not (isinstance(p["folds"], int) and 0 <= p["folds"] <= 40)): raise Problem(f"set.{n}.folds", "folds is how many go round a part that hangs, a whole number up to 40")
     if has(p, "blink") and ("eye" not in p or not isinstance(p["blink"], bool) or p["blink"] and p.get("lids", .3) <= 0): raise Problem(f"set.{n}.blink", "blink: true goes on an eye that has lids")
     for k, v in p.items():
         if k in FEATURES and isinstance(v, dict): continue
@@ -480,10 +482,10 @@ def boned(doc):
 def bound(doc, made, finishes):
     """Which bones move every point of every part. A part follows the bones that were found in it and what they grow
     on. One without bones goes with the part it sits on, and all that is worn or grown follows what is under it."""
-    parts, m = expand(doc); bones, *_ = boned(doc); s = rig.skeleton(bones); c = clay(parts, m); own = [n for n in c.names if "/" not in n and not parts[n].get("worn") and parts[n].get("from") != "shoes"]
+    parts, m = expand(doc); bones, *_ = boned(doc); s = rig.skeleton(bones); c = clay(parts, m); own = [n for n in c.names if "/" not in n and not parts[n].get("worn") and parts[n].get("from") != "shoes" and not gown.wanted(parts[n])]
     for l in s.limbs:                                                    # a bone somebody gave belongs to the part it lies deepest in
         if own and not l.of and l.kind not in FACE: deep = {n: float(np.median(c.distance(n, l.line, 0.))) for n in own}; n = min(deep, key=deep.get); l.of = n if deep[n] < 0 else None
-    at = lambda n: s.start[s.named[n]]; lids = [(n, 1 if n.startswith("left") else -1) for n in ("left_lid", "right_lid") if n in s.named]; faced = {}; out, tied = {}, {}; homes = [n for n in own if any(l.of == n and l.kind not in FACE for l in s.limbs)]
+    at = lambda n: s.start[s.named[n]]; at_trunk = s.start[s.order[0]] if s.limbs else 0; lids = [(n, 1 if n.startswith("left") else -1) for n in ("left_lid", "right_lid") if n in s.named]; faced = {}; out, tied = {}, {}; homes = [n for n in own if any(l.of == n and l.kind not in FACE for l in s.limbs)]
 
     tree = lru_cache(maxsize=None)(lambda n: cKDTree(made[n][0][::3]))
     limbs_of = lambda n: [l for l in s.limbs if l.of == n and l.kind not in FACE]; beside = lambda p, some: min(some, key=lambda k: float(np.percentile(tree(k).query(p[::max(1, len(p)//2000)])[0], 5)))
@@ -577,6 +579,8 @@ def bound(doc, made, finishes):
                 v = p[i*step:(i+8000)*step].reshape(-1, step, 3); line = v.reshape(-1, step//2, 2, 3).mean(2); run = np.r_['1', np.zeros((len(line), 1)), np.cumsum(np.linalg.norm(np.diff(line, axis=1), axis=2), 1)]; f = smooth(5, 20, run)[..., None]
                 W = to.weights(line.reshape(-1, 3).astype("f4")).reshape(*run.shape, -1)*f*.8+W0[i:i+8000, None]*(1-f*.8); rows.append(np.repeat(to.bind(line.reshape(-1, 3).astype("f4"), W.reshape(-1, W.shape[-1]).astype("f4"), **swings(line, run, ties), own=np.repeat(own[i:i+8000], step//2)), 2))
             out[n] = np.concatenate(rows); continue
+        if gown.wanted(q):                                                # as cloth it moves by its own knots, gown.py. Where that is not looked at, and for a hand that lies on it, it stands round the hips
+            W = np.zeros((len(p), s.start[-1]), "f4"); W[:, at_trunk] = 1; out[n] = to.bind(p, W); continue
         if "eye" in q: sides = [k for k in s.named if s.limbs[s.named[k]].kind == "eye" and k in (n, "left_"+n, "right_"+n)]; W = np.zeros((len(p), s.start[-1]), "f4"); near = np.argmin([np.linalg.norm(p-s.limbs[s.named[k]].joints[0], axis=1) for k in sides], 0); W[np.arange(len(p)), np.array([at(k) for k in sides])[near]] = 1; out[n] = to.bind(p, W); continue
         if has(q, "mouth"):
             W = np.zeros((len(p), s.start[-1]), "f4")
@@ -771,7 +775,7 @@ class Sculpture:
             made = {n: final(n, q) for n, q in made.items()}
         ends = {n: (q[0].min(0), q[0].max(0)) for n, q in made.items()}; low, high = min(float(a[2]) for a, _ in ends.values()), max(float(b[2]) for _, b in ends.values()); self.low, self.height = low, (high-low)*.01; lift = np.array([0, 0, 0 if doc.get("floats") else -low], "f4")
         self.meshes = {n: Skin(p, q, s, i, cut, lift, bool(doc["parts"].get(n, {}).get("grow")), ends[n], finishes.get(n, False)) for n, (p, q, s, i, cut) in made.items()}; self.box = np.array([np.min([f.ends[0] for f in self.meshes.values()], 0), np.max([f.ends[1] for f in self.meshes.values()], 0)])*100-lift
-        self.triangles = sum(len(f.corners)//3 for f in self.meshes.values()); self.main = max((n for n in made if not doc["parts"].get(n, {}).get("grow")), key=lambda n: float(np.prod(ends[n][1]-ends[n][0])))
+        self.triangles = sum(len(f.corners)//3 for f in self.meshes.values()); self.main = max((n for n in made if not doc["parts"].get(n, {}).get("grow")), key=lambda n: (not gown.wanted(doc["parts"].get(n, {})), float(np.prod(ends[n][1]-ends[n][0]))))
         self.lift, self.bones, self.last = float(lift[2]), None, (None, None)
         self.living = float(any(q.get("as") == "head" for q in bones.values()))
         if bones: self.bones = rig.skeleton(bones, .01, self.lift, stance, palms); self.bones.skinned = self.skinned
@@ -849,7 +853,13 @@ class Sculpture:
     def loose(self):
         """Whether any of it hangs and swings."""
         if self.bones is None: return False
-        self.hung(); return bool(self.hangs or self.flows)
+        self.hung(); return bool(self.hangs or self.flows or self.gowns)
+
+    @property
+    def gowns(self):
+        """The parts that hang as cloth, woven the first time they are asked for."""
+        if "_gowns" not in self.__dict__: self._gowns = gown.made(self)
+        return self._gowns
 
     def tied(self):
         """The bones of every point of every part, and the few points that show how far it reaches."""
@@ -861,7 +871,7 @@ class Sculpture:
             if face: raise ValueError('This sculpture has no face to move. Give it a mouth, as in {"mouth": {"mouth": [x, y, z], "size": 2, "on": "head"}}')
             if do or pose: raise ValueError("This sculpture has no bones. Give it some with set: {\"bones\": {\"body\": [[x, y, z], [x, y, z]]}}")
             return ({**self.meshes, **self.shapes.formed(shapes)} if shapes else self.meshes), {}
-        life = self.living if life is None else life; do = revised(do) or (); own = self.doc.get("pose", {}); pose = [{**q, "pose": {**own, **(q.get("pose") or {})}} for q in pose] if isinstance(pose, (list, tuple)) else {**own, **(pose or {})}; wind = None if wind is None else [float(v) for v in wind]; moves = bool(do or life or wind or carry or isinstance(pose, list)); key = json.dumps([t if moves or heading or face else 0, do, pose, life, wind, face, shapes or None, hangs]), heading, carry; moves = moves and hangs
+        life = self.living if life is None else life; do = revised(do) or (); own = self.doc.get("pose", {}); pose = [{**q, "pose": {**own, **(q.get("pose") or {})}} for q in pose] if isinstance(pose, (list, tuple)) else {**own, **(pose or {})}; wind = None if wind is None else [float(v) for v in wind]; moves = bool(do or life or wind or carry or isinstance(pose, list)); key = json.dumps([t if moves or heading or face or self.gowns else 0, do, pose, life, wind, face, shapes or None, hangs]), heading, carry; moves = moves and hangs
         if self.last[0] != key:
             self.hung(); late = air = None; long = {}
             if self.hangs and moves: late, air, R, T = self.bones.trailing(t, do, pose, life, heading, wind, carry)
@@ -873,6 +883,8 @@ class Sculpture:
             for n, f in {**self.meshes, **(self.shapes.formed(shapes) if shapes else {})}.items():
                 mine = bones.copy() if n in self.over else bones; mine[:, 17, 2] = self.over.get(n, 0)
                 if n in long: mine = np.concatenate((mine, long[n]))
+                if hangs and n in self.gowns:
+                    cloth = self.gowns[n]; parts[n] = Bent(cloth.mesh, None, np.concatenate((mine, cloth.bones(moves or bool(pose), t, do, pose, life, heading, wind, carry, R, T))), cloth.mesh.some); continue
                 parts[n] = Bent(f, None, mine, (f.few(f.some[0], f.pick), f.some[1]) if isinstance(f, shapes_.Formed) else f.some)
                 if n in self.elbows: parts[n].amounts = list(self.elbows[n].now(R))
             places = self.bones.places(R, T); headed = self.bones.headed
@@ -931,7 +943,7 @@ def checks(doc, touched=()):
             except (ValueError, Problem): return 1e9
         return min((k for k, s in strokes(doc["parts"][n]).items() if "add" in s or "strokes" in s), key=off, default="")
     for n in own:                                                        # pieces that hang in the air
-        if parts[n].get("worn") or parts[n].get("from"): continue
+        if parts[n].get("worn") or parts[n].get("from") or gown.wanted(parts[n]): continue
         lumps = pieces(rough[n]); lumps = lumps if len(lumps) < 2 else pieces(c.raw(n)); floor = min(float(q[0][:, 2].min()) for q in rough.values())
         for k, p in enumerate(lumps):
             q = p[::max(1, len(p)//1500)]; near = [(float(c.distance(o, q, 2.).min()), o) for o in own if o != n]+[(float(cKDTree(r).query(q)[0].min()), n) for j, r in enumerate(lumps) if j != k]
