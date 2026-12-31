@@ -93,6 +93,8 @@ def proxy(mesh, card=None):
     from studio.flatten import once_for
     from studio.shapes import Strands
     rest, shape, formed, changes = mesh.rest, None, None, None
+    # What moves points before the bones do, such as an elbow: each run of rows in `looks` and how much of it.
+    acts = [(much, (rows := mesh.rest.looks[start:start+size])["at"], rows["p"]) for start, size, much in getattr(mesh, "amounts", ())]
     if isinstance(rest, Strands):       # the card makes its points, from the part as it was made and the curves
         rest, shape = rest.base, rest
     elif card is not None and (base := mixable(rest, card)) is not None:
@@ -115,7 +117,7 @@ def proxy(mesh, card=None):
         # The rows are laid out by which points lack a side, and a shape can give one to a point of the part at rest.
         if len(lacking := once_for(rest.normals, _lacking)) and len(turned := _turned(lacking, changes)):
             out.__dict__["normals"] = card.sided(rest.normals, turned)
-    out.shape = shape
+    out.shape, out.acts = shape, acts
     out.card = rest, np.ascontiguousarray(mesh.bones, "f4"), mesh.bind
     return out
 
@@ -133,9 +135,11 @@ def takes(item, card):
     if finishes(mesh):
         return False                                    # several materials in one part are inked on the processor
     rest = mesh.rest
-    # hair.glsl does not bend these: shapes moved ahead of the bones, pictured light, a join of arms and trunk, a lean
-    # to the side a camera sees, rows of a curtain behind the bones, and colours put on a finished part.
-    if (getattr(mesh, "amounts", ()) or getattr(mesh, "lit", False) or getattr(rest, "join", None) is not None
+    # hair.glsl does not bend these: pictured light, a join of arms and trunk, a lean to the side a camera sees, rows of a
+    # curtain behind the bones, and colours put on a finished part. Points moved ahead of the bones it adds to parts
+    # with faces; hair that has them stays here.
+    if (getattr(mesh, "amounts", ()) and (not card.mix or isinstance(rest, Strands) or getattr(rest, "alive", 0) == 11)
+            or getattr(mesh, "lit", False) or getattr(rest, "join", None) is not None
             or getattr(item, "finish_mask", 0) or mesh.bones[-1, 0, 0] == LEANS or ending(mesh.bones) is not None):
         return False
     if isinstance(rest, Strands):
@@ -178,7 +182,7 @@ class CardHair:
         self.program = ctx.compute_shader(source)
         self.bend, self.rows = (build("BEND_POINTS"), build("FACE_ROWS")) if self.faces else (None, None)
         self.strands = build("STRANDS")
-        self.mix = build("MIX") if self.shapes else None
+        self.mix = build("MIX") if self.shapes or self.faces else None
         self.pick = build("PICK") if self.skin else None
         self.finds_lids = self.skin and os.environ.get("ASHEN_CARD_LIDS") == "1"
         self.eyelids = build("LIDS") if self.finds_lids else None
@@ -357,6 +361,27 @@ class CardHair:
         self.mix["turn_of"].value, self.mix["tints"].value = 2, tinted
         self._over(self.mix, points)
         return mixed, toned
+
+    def _acted(self, name, rest, looks, acts, points):
+        """The points of a part moved as its `amounts` say, as bent() in deform.py does before the bones take them. The
+        part at rest stays as it was, for the faces measure how far they stretch from it."""
+        shapes = []
+        for much, at, push in acts:
+            if len(at):
+                told = self._print(at), self._print(push), None, None
+                shapes.append((much, len(at), self._kept(self._change, (at, push, None, None), points, told=told)))
+        moved = self._buffer(("acted", *name), points*MOVING.itemsize)
+        for slot, buffer in ((0, rest), (7, looks), (5, moved), (3, self._buffer(("untoned", *name), points*LOOK.itemsize))):
+            buffer.bind_to_storage_buffer(slot)
+        self.mix["turn_of"].value = 0
+        self._over(self.mix, points)
+        self.mix["turn_of"].value = 1
+        self.mix["pushes"].value, self.mix["tilts"].value, self.mix["tints"].value = True, False, False
+        for much, count, buffer in shapes:
+            buffer.bind_to_storage_buffer(6)
+            self.mix["much"].value = float(np.float32(much))
+            self._over(self.mix, count)
+        return moved
 
     def _pieces(self, rows_of, corners, first):
         """What `rows_of` gives for the point of each row, in pieces on the card."""
@@ -573,7 +598,8 @@ class CardHair:
                 sizes = [n for n, _ in content]
             else:
                 bent = self._buffer(("bent", j), points*24)
-                rest.bind_to_storage_buffer(0)
+                acts = vars(mesh).get("acts")
+                (self._acted((id(mesh.corners), points), rest, looks, acts, points) if acts else rest).bind_to_storage_buffer(0)
                 looks.bind_to_storage_buffer(7)
                 bent.bind_to_storage_buffer(5)
                 self.bend["bone_count"].value = len(job["bones"])
@@ -585,6 +611,7 @@ class CardHair:
                 if eyes := job.get("eyes"):
                     job["near"] = {id(eye): self._picked(j, k, job, eye, bent) for k, eye in enumerate(eyes)}
                     self.ctx.memory_barrier(moderngl.BUFFER_UPDATE_BARRIER_BIT)
+                rest.bind_to_storage_buffer(0)
                 program = self.rows
                 program["starts_at"].value, program["met_at"].value, program["firsts_at"].value = offsets[1:]
                 program["shared_open"].value = job["opened"]
@@ -612,7 +639,7 @@ class CardHair:
         self.ctx.memory_barrier(BARRIERS)
         _sent()
         self.started = list(jobs), wide, groups
-        self.used = 6*len(jobs)+sum(len(vars(job["mesh"]).get("mixes") or ())+len(job.get("near", ())) for job in jobs)     # kept for this pose, at most
+        self.used = 6*len(jobs)+sum(len(vars(job["mesh"]).get("mixes") or ())+len(vars(job["mesh"]).get("acts") or ())+len(job.get("near", ())) for job in jobs)     # kept for this pose, at most
 
     def read(self, job, wide):
         """The rows and what goes beside them that run made for one job, as put places them from job["start"] on. What
