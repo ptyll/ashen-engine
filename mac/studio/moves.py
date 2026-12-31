@@ -434,6 +434,8 @@ class Mover:
         if not np.array_equal(after, before): turn[n] = turn.get(n, I) @ after.T @ before
 
     answering = True      # the back answers a far hand also when a hands put in place of this one passes it on
+    idle_when_posed = False      # True: such a figure also moves of itself while a pose places its trunk or feet
+    stirs = True      # False: a figure nobody told anything stands as it is, as when a move has been taken out of its list
 
     def hands(self, turn, go, put, went=None, busy=None):
         """Bring each arm to where its hand was put: `at` is the root of the fingers in centimetres, as the figure stands
@@ -649,7 +651,8 @@ class Mover:
             elif name == "skate": slides.append((a, b, float(item.get("speed", 2.4*self.pace/1.18)))); skated.append((a, b, item))
             elif name in LIMBS: told.append(item)
             else: asked.append((name, a, b, own, item.get("by")))
-        alone = (life or 0) > 0 and not told and len(self.walkers) == 2 and len(self.arms) == 2 and not slides and not asked      # nobody told it what to do with itself
+        alone = self.stirs and (life or 0) > 0 and not told and len(self.walkers) == 2 and len(self.arms) == 2 and not slides and not asked      # nobody told it what to do with itself
+        if alone and "hands" in vars(self) and not self.idle_when_posed and any(n in (put or {}) for n in (self.trunk, *self.legs)): alone = False      # a shot with hands of its own that places the trunk or feet has told it
         if alone and life < 1:                                           # only half alive it is halfway between a statue and somebody
             still, awake = (self.moved(items, t, heading, v, put) for v in (0., 1.)); read = lambda q, k: (lambda m: m if np.ndim(m) == 2 else rotate(*m).astype(float))(q[0].get(k, I)); mix = lambda a, b: np.asarray(a)+(np.asarray(b)-a)*life
             return {k: read(still, k) @ part(read(still, k).T @ read(awake, k), life) for k in {**still[0], **awake[0]}}, *(mix(a, b) for a, b in zip(still[1:], awake[1:]))

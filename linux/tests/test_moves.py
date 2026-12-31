@@ -204,6 +204,21 @@ class PutInPlace(unittest.TestCase):
         head = R[body.start[body.named["head"]]]
         return body.places(R, T), head, at/100
 
+    def test_a_posed_figure_does_not_move_of_itself(self):
+        put = {"body": {"move": [0, 0, -5]}}
+        times = np.linspace(0, 12, 25)
+        still = person().mover
+        still.stirs = False
+        quiet = np.array([still.moved([], t, None, .5, put)[1] for t in times])
+        for hooked, idle, moves in ((True, False, False), (True, True, True), (False, False, True)):
+            with self.subTest(hooked=hooked, idle=idle):
+                mover = person().mover
+                if hooked:
+                    mover.hands = lambda turn, go, put, kept=mover.hands: kept(turn, go, put)
+                mover.idle_when_posed = idle
+                go = np.array([mover.moved([], t, None, .5, put)[1] for t in times])
+                self.assertEqual(float(np.abs(go-quiet).max()) > 1e-6, moves)
+
     def test_the_hand_arrives_the_back_answers_and_the_head_stays(self):
         bent, head, at = self.stood(grip=True)
         upright, kept, _ = self.stood(answering=False)
