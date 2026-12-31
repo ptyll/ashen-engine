@@ -415,14 +415,34 @@ class Mover:
 
     def answers(self, turn, go, put, went, busy):
         """What the back does for a hand that goes far. It arches as an arm goes up, leans away from one that goes up alone, and turns after one that reaches ahead. The head stays with what it looks at."""
-        if len(self.walkers) != 2 or "turn" in put.get(self.trunk, {}): return
-        v = np.zeros(3); R, T = self.f.turns(turn)
+        own = "hands" in vars(self) and self.answers_posed      # a shot with hands of its own: only a far or a raised hand moves the back there, also over a turn the pose gives the trunk
+        if len(self.walkers) != 2 or "turn" in put.get(self.trunk, {}) and not own: return
+        v = np.zeros(3); R, T = self.f.turns(turn); far_, high = (self.FAR, self.HIGH) if own else ((.55, 1.), (-.1, 1.))
         for name in self.arms:
             if "at" not in put.get(name, {}): continue
             l = self.limb(name); i = self.f.named[name]; b = self.f.start[self.f.up[i]]+self.f.grown[i]; way = R[b].T @ (self.place(put[name]["at"])+went-go-T[b])-l.joints[0]; far = np.linalg.norm(way); way = way/max(far, 1e-6); s = self.sided(name)
-            reach = float(ease(.55, 1., far/np.linalg.norm(np.diff(l.joints, axis=0), axis=1).sum())); up = float(ease(-.1, 1., way[2])); v += (1-busy[int(s < 0)])*np.array([5.5*up, 4.5*s*up, -9*s*reach*float(ease(.2, 1., way @ self.ahead))])
+            reach = float(ease(*far_, far/np.linalg.norm(np.diff(l.joints, axis=0), axis=1).sum())); up = float(ease(*high, way[2])); v += (1-busy[int(s < 0)])*np.array([5.5*up, 4.5*s*up, -9*s*reach*float(ease(.2, 1., way @ self.ahead))])
+        if own and np.any(v): v = self.within(turn, go, put, went, v)
         if not np.any(v): return
         lean = spin(self.side*v[0]) @ spin(self.ahead*v[1]) @ spin(UP*v[2]); self.spine(turn, lean); self.nods(turn, part(lean.T, .85))
+
+    def within(self, turn, go, put, went, v):
+        """The lean of a shot of its own, cut to what may be added: the chest stays within what a back can do, however the
+        pose has turned it already, and no hand is left further short of its point than it was."""
+        arms = [n for n in self.arms if "at" in put.get(n, {})]; R, T = self.f.turns(turn)
+        chest = lambda n: self.f.start[self.f.up[self.f.named[n]]]+self.f.grown[self.f.named[n]]
+        M = R[chest(arms[0])]; angle = np.arccos(np.clip((np.trace(M)-1)/2, -1., 1.)); w = np.array([M[2, 1]-M[1, 2], M[0, 2]-M[2, 0], M[1, 0]-M[0, 1]])*(.5*angle/np.sin(angle) if angle > 1e-6 else .5)
+        now = np.degrees(np.stack((self.side, self.ahead, UP)) @ w); lo, hi = np.array(self.BACK, float).T; v = np.clip(now+v, np.minimum(lo, now), np.maximum(hi, now))-now
+
+        def needs(R, T, name):      # how far the wrist has to be from the shoulder, and how far it can
+            j = self.limb(name).joints; b = chest(name); q = put[name]; S = R[b] @ j[0]+T[b]+go; at = self.place(q["at"])+went
+            d = np.array(q["fingers"], float) if "fingers" in q else at-S; hand = np.linalg.norm(j[3]-j[2]) if len(j) > 3 else 0.
+            return np.linalg.norm(at-d/max(np.linalg.norm(d), 1e-9)*hand-S), .998*(np.linalg.norm(j[1]-j[0])+np.linalg.norm(j[2]-j[1]))
+        leaned = dict(turn); self.spine(leaned, spin(self.side*v[0]) @ spin(self.ahead*v[1]) @ spin(UP*v[2])); R2, T2 = self.f.turns(leaned); share = 1.
+        for name in arms:
+            (before, most), (after, _) = needs(R, T, name), needs(R2, T2, name)
+            if after > most and after > before: share = min(share, max(0., (most-before)/(after-before)))
+        return v*share
 
     def steadily(self, turn, go, put, went, busy):
         """answers, with the head left looking where it did before."""
@@ -435,6 +455,9 @@ class Mover:
 
     answering = True      # the back answers a far hand also when a hands put in place of this one passes it on
     idle_when_posed = False      # True: such a figure also moves of itself while a pose places its trunk or feet
+    answers_posed = True      # in a shot with hands of its own the back answers also over a turn the pose gives the trunk
+    FAR, HIGH = (.8, 1.), (.15, 1.)      # there only from this share of a straight arm and from this far up on
+    BACK = ((-60., 25.), (-25., 25.), (-40., 40.))      # degrees the chest may bend forwards and back, to the sides and twist
     stirs = True      # False: a figure nobody told anything stands as it is, as when a move has been taken out of its list
 
     def hands(self, turn, go, put, went=None, busy=None):

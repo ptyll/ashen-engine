@@ -204,6 +204,25 @@ class PutInPlace(unittest.TestCase):
         head = R[body.start[body.named["head"]]]
         return body.places(R, T), head, at/100
 
+    def test_the_back_answers_over_a_posed_trunk_only_in_a_shot_of_its_own(self):
+        def stood(hooked=True, posed=True, reach=(0, -.42, .3), bend=4):
+            body = person()
+            mover = body.mover
+            if hooked:
+                mover.hands = lambda turn, go, put, kept=mover.hands: kept(turn, go, put)
+            mover.answers_posed = posed
+            at = body.limbs[body.named["right_arm"]].joints[0]+reach
+            R, T = body.standing(0., [], {"right_arm": {"at": (at*100).tolist()}, "body": {"turn": [bend, 0, 0]}}, None)
+            return body.places(R, T), at
+
+        (bent, at), (upright, _) = stood(), stood(posed=False)
+        self.assertGreater(np.linalg.norm(bent["right_arm"]-upright["right_arm"]), .01)
+        np.testing.assert_allclose(bent["right_arm.3"], at, atol=.005)
+        np.testing.assert_allclose(bent["left_leg.2"], upright["left_leg.2"], atol=1e-9)
+        np.testing.assert_allclose(stood(hooked=False)[0]["right_arm"], upright["right_arm"], atol=.005)     # the pose is obeyed
+        near = dict(reach=(0, -.3, -.2))
+        np.testing.assert_allclose(stood(**near)[0]["right_arm"], stood(posed=False, **near)[0]["right_arm"], atol=1e-9)
+
     def test_a_posed_figure_does_not_move_of_itself(self):
         put = {"body": {"move": [0, 0, -5]}}
         times = np.linspace(0, 12, 25)
