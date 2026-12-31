@@ -189,6 +189,22 @@ class Drawing(Sculpted):
         with Renderer(192, 192, 512, 1, **options) as renderer:
             return renderer.render(stage.scene, stage.view).astype(int), renderer
 
+    def test_a_kind_with_an_at_of_its_own_is_placed(self):
+        from studio import sculpture
+        from studio.direct import Stage
+        at = type(self.made).at
+
+        class Own(type(self.made)):
+            loose = True
+
+            def at(s, t=0., do=(), pose=None, life=None, heading=None, wind=None, carry=None, face=None, shapes=None):
+                return at(s, t, do, pose, life, heading, wind, carry, face, shapes)
+
+        own = copy(self.made)
+        own.__class__ = Own
+        with mock.patch.object(sculpture, "build", return_value=own):
+            self.assertTrue(Stage(0, 1).sculpt({"parts": {}}))
+
     def test_a_posed_sculpture_is_drawn(self):
         from ashen_core import Renderer
         with Renderer(192, 192, 512, 1) as renderer:

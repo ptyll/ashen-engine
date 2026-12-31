@@ -995,7 +995,9 @@ class Stage:
             name = name or self.fresh(sculpture,made.meshes)
             air,carry = self._air(name,heading,scale,on,made.loose,pos)
             if not self.sought: wind = air
-        parts, places = made.at(self.t, do, pose, life, wind=wind, carry=carry, face=face, shapes=shapes, hangs=hangs); name = name or self.fresh(sculpture, parts); out = {part: self.add(mesh, color, pos, scale, (0,0,heading), name=f"{name}.{part}", shadow=shadow, tag=tag.get(part, 0) if isinstance(tag, dict) else tag, **look) for part, mesh in parts.items()}
+        # A kind with an at() of its own may not know `hangs`, and then is not told.
+        told = {"hangs": hangs} if "hangs" in signature(made.at).parameters else {}
+        parts, places = made.at(self.t, do, pose, life, wind=wind, carry=carry, face=face, shapes=shapes, **told); name = name or self.fresh(sculpture, parts); out = {part: self.add(mesh, color, pos, scale, (0,0,heading), name=f"{name}.{part}", shadow=shadow, tag=tag.get(part, 0) if isinstance(tag, dict) else tag, **look) for part, mesh in parts.items()}
         if made.bones is not None:
             from . import feet
             next(iter(out.values())).steps = partial(feet.figure,made.bones.mover,do,pose,None)
