@@ -114,6 +114,25 @@ class CoreRenderer(unittest.TestCase):
         self.assertGreater(np.ptp(single), 32)
         self.assertLess(np.abs(single.astype(float) - multi).mean(), 12)
 
+    def test_the_card_is_waited_for_after_every_subframe(self):
+        from ashen_core import Renderer
+        from ashen_core.examples import SCENES
+        scene, camera = SCENES["meridian"](1.0)
+        events = []
+        with Renderer(64, 36, 256, subframes=4) as r:
+            finish, sample = r.ctx.finish, r._sample
+            r.ctx.finish = lambda: (events.append("wait"), finish())[1]
+            r._sample = lambda *a, **k: (events.append("draw"), sample(*a, **k))[1]
+            r.render(scene, camera)
+            frozen = events[:]
+            events.clear()
+            r.expose(iter([(scene, camera)]*4), 1.0)
+        # The renderer may wait for other reasons too, so only a draw that follows a draw counts as a miss.
+        for loop in frozen, events:
+            self.assertEqual(loop.count("draw"), 4)
+            self.assertNotIn("draw draw", " ".join(loop))
+            self.assertEqual(loop[-1], "wait")
+
     def test_paint_uses_allocated_samples(self):
         from ashen_core import Renderer
         from studio.direct import Stage

@@ -294,8 +294,6 @@ class Span:
         geometry = r._geometry(scene, shadows, camera, shown=mirror(scene, camera.eye))
         if geometry.errors is not None:
             raise Unlike("a pose is so far off that float32 rows lose too much")
-        if getattr(geometry, "card", None):
-            raise Unlike("the card bends it already")
         if geometry.vertices is None:               # one still scene for all poses, which is laid out once and stays on the card
             raise Unlike("nothing moves but the camera")
         meta = {name: getattr(geometry, name) for name in
@@ -475,6 +473,8 @@ class Span:
         r.ctx.memory_barrier(moderngl.VERTEX_ATTRIB_ARRAY_BARRIER_BIT | moderngl.SHADER_STORAGE_BARRIER_BIT | moderngl.BUFFER_UPDATE_BARRIER_BIT)
         r._sunlit = r._lamplit = None
         self.now = time
+        if along := getattr(r, "_along", None):     # what traces the rows has a copy of its own to renew
+            along.rows_changed(self.geometry, vertices)
         return self.geometry
 
     def _turn(self, start, count, size, rows, key):

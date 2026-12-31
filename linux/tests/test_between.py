@@ -322,5 +322,19 @@ class Film(Sculpted):
         self.assertIn("no room on the card for the poses", report["three_poses"]["not_because"])
 
 
+class BetweenOnCard(Between):
+    """The same with hair and large parts bent and laid out on the card, where the rows of a part last only until the next
+    pose."""
+    def renderer(self, subframes=1):
+        from ashen_core import cardhair
+        few = mock.patch.object(cardhair, "FACES", 100)
+        few.start()
+        self.addCleanup(few.stop)
+        with mock.patch.dict(os.environ, {"ASHEN_CARD_FACES": "1", "ASHEN_CARD_HAIR": "1"}):
+            r = super().renderer(subframes)
+        self.assertIsNotNone(r._card)
+        return r
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -795,6 +795,15 @@ float lampSeen(int i, vec3 p, vec3 n, vec2 dice, int taps) {
 // `fill` is the light from all around. It comes back in the colours of the surface, for later passes to shade.
 // One light on its way to a point, drawn in proportion to what each would give, and how much of it arrives.
 struct Arrival { vec3 direction, light; };
+#ifdef ASHEN_TRACED
+float tracedFuzz = 0.0;     // how much of the sun the down of a face catches, which paths do not find
+vec3 tracedGlint = vec3(0.0); // the catch light of an eye, which is painted on and not mirrored
+float tracedHaze = 0.0;       // how much of a broad light the wet front of an eye keeps, 0 = as the paths have it
+float tracedWet = 0.0;      // how wet skin is as lips are, and whether this sample takes the oil on it, so that each
+float tracedOil = 0.0;      // may keep a share of its mirror of its own
+vec3 tracedGlow = vec3(0.0); // what comes through thin skin from the sun behind it
+uniform float tracedDown;   // how many times its share of the sun the down catches (ASHEN_PATHS_SKIN_FUZZ)
+#endif
 #ifdef ASHEN_LIFELIKE
 in float vOpen;
 bool fromSun = false;       // whether the light that arriving() drew last is the sun
@@ -1087,6 +1096,26 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
         }
     }
     base *= exp(-blood * vec3(.10, .74, .60) - ink * vec3(.46, .76, 1.0));
+#ifdef ASHEN_TRACED
+    {   // Paths light it, see living in mac/metal/Core.metal. It returns the way it faces, as long as it is rough:
+        // one of its two shines in each sample, dry skin or the oil and wet on it.
+        float covered_ = smoothstep(1.95, 3.75, place.x);
+        base *= 1.0 - .35 * covered_;
+        float oil = saturate((.055 + .71 * saturate(open * 1.1) + .16 * coreGrain(own * .06 + 61.0)) * oily * (.35 + 1.15 * coreGrain(own * .8 + 71.0)) * (1.0 - .7 * pit * fine));
+        bool slick = coreShuffle(pixel + 31.0, view.shutter.z) < mix(oil / (.64 + oil), .4, wet);
+        float wide = slick ? mix(.145 + .09 * (1.0 - fine) + .06 * coreGrain(own * .3 + 83.0), .10, wet) : mix(.38, .26, wet);
+        tracedWet = wet;
+        tracedOil = slick ? 1.0 : 0.0;
+#ifdef ASHEN_LIFELIKE
+        float turned_ = -dot(n, emitter.direction); // as thin places glow below
+        tracedGlow = base * emitter.energy * sunBehind * saturate(.3 + turned_) * smoothstep(0.0, .35, turned_);
+#endif
+        float grazed_ = 1.0 - clamp(dot(n, v), .02, 1.0), hairs_ = coreGrain(home * vec3(6.5, 6.5, .45));
+        tracedFuzz = .075 * dry * pow(grazed_, 2.8) * mix(.7, .35 + .8 * smoothstep(.35, .85, hairs_), fine) * (1.0 - .9 * covered_)
+                   * (.4 + .6 * pow(saturate(1.0 - dot(v, -emitter.direction) * -.5 - .5), 2.0));
+        return bumped(n, p, height * 1.35 * show) * mix(sqrt(wide + .08 * (1.0 - fine)), .95, covered_);
+    }
+#endif
     int looks = onlySun() ? 1 : view.shutter.w > 8.0 ? 2 : view.shutter.w > 2.0 ? 5 : 12;
     vec3 soft = vec3(.36, .20, .14);
     // pores too small to see still spread the shine
@@ -1208,6 +1237,19 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
     white *= mix(vec3(.80, .86, .95), vec3(1.0), smoothstep(.98, 1.25, far));
     float edge = smoothstep(.86 - w * .5, 1.12 + w * .5, far);
     base = mix(iris, white, edge);
+#ifdef ASHEN_TRACED
+    // Paths mirror the clear front and find what the lids hide. A soft light from the front still leaves the white flat,
+    // so the painted shade of the upper lid and of the corners stays, and the catch light and the tears are added.
+    float hooded = 1.0 - .74 * smoothstep(-.15, .62, uv.y), cornered = 1.0 - .5 * smoothstep(1.05, 2.2, abs(uv.x));
+    base *= mix(1.0, cornered, .6 * edge) * mix(1.0, mix(.62, 1.0, hooded), .75);
+#ifdef ASHEN_LIFELIKE
+    float wept = (1.0 - smoothstep(-.5, .1, uv.y)) * (1.0 - smoothstep(.0005, .0017, vOpen));
+    n = bumped(n, p, .00045 * wept * wept);
+#endif
+    float caught = .048 + .4 * emitter.spread, soft_ = caught * caught + .45 * w * w;
+    tracedGlint = .58 * emitter.energy * (caught * caught / soft_) * exp((saturate(dot(n, normalize(.59 * emitter.direction + v))) - 1.0) * 3.0 / soft_) * hooded;
+    return n * .06;
+#endif
     // The lids and lashes keep most of the light off the top of an eye and out of its corners.
     float lidded = 1.0 - .74 * smoothstep(-.15, .62, uv.y), corner = 1.0 - .5 * smoothstep(1.05, 2.2, abs(uv.x));
 #ifdef ASHEN_LIFELIKE
@@ -1364,6 +1406,9 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
     float over = sin(uv.x * .5) * sin(uv.y * .5) > 0.0 ? abs(wave.x) : abs(wave.y), slub = (coreGrain(vec3(uv * vec2(.08, .9), 3.0)) - .5) * (1.0 - smoothstep(.4, 1.3, foot));
     vec3 m = bumped(n, p, near * .00006 * over + .00004 * slub);
     base *= 1.0 - near * .24 * (1.0 - over) + .10 * slub;
+#ifdef ASHEN_TRACED
+    return m * .85;
+#endif
     int looks = onlySun() || view.shutter.w > 8.0 ? 1 : view.shutter.w > 2.0 ? 3 : 8;
     vec3 all = vec3(0.0);
     float edge = pow(1.0 - saturate(dot(n, v)), 3.0);
@@ -1430,8 +1475,15 @@ void main() {
     // It has the colour of its light and stays as bright, and one that gives little is a moon.
     vec3 shines = view.sunlightAndAmbient.xyz, own = min(shines/vec3(1.0, .86, .67), vec3(1.6));
     own *= max(1.0, max(shines.x, max(shines.y, shines.z))/max(dot(own, vec3(.2126, .7152, .0722)), 1e-4));
+#ifdef ASHEN_TRACED
+    // Paths ask the sun itself, so the sky around the eye is drawn without its disc.
+    float disc = panorama == 1 ? 0.0 : 1.0;
+    sky += (vec3(.25, .17, .08) * pow(sun, 24.0) + vec3(.6, .51, .32) * disc * smoothstep(.9994, .99983, sun))
+         * own * pow(min(1.0, view.directionAndPower.w), .45);
+#else
     sky += (vec3(.25, .17, .08) * pow(sun, 24.0) + vec3(.6, .51, .32) * smoothstep(.9994, .99983, sun))
          * own * pow(min(1.0, view.directionAndPower.w), .45);
+#endif
     if (view.daylight.x>0.0) sky = coreGamma(coreDaySky(ray,true));
     sky = studioSky(sky,ray,vec2(length(dFdx(ray)),length(dFdy(ray))),panorama==1);
 #if ASHEN_NATURE
@@ -1441,6 +1493,20 @@ void main() {
     // inverseCamera already includes the subframe jitter; hooks get the same sample.
     SkyIn fragIn = SkyIn(vec4(gl_FragCoord.x, targetSize.y - gl_FragCoord.y, gl_FragCoord.zw), ndc + view.shutter.xy);
     // ASHEN_SKY
+#ifdef ASHEN_TRACED
+    if (panorama == 1) {
+        // What bounced light finds all around: the sky, and below it ground of a middling grey.
+        vec3 all = mix(coreAround(ray, 0.0), coreLinear(sky), smoothstep(-.06, .06, ray.z));
+        for (int i = 0; i < panelCount; ++i) {
+            vec4 way = panels[3 * i], up = panels[3 * i + 1];
+            vec2 off = abs(vec2(atan(dot(ray, cross(way.xyz, up.xyz)), dot(ray, way.xyz)), asin(clamp(dot(ray, up.xyz), -1.0, 1.0))));
+            vec2 inside = smoothstep(.015, -.015, off - vec2(way.w, up.w));
+            all = mix(all, panels[3 * i + 2].rgb, inside.x * inside.y);
+        }
+        fragColor = vec4(all, 1.0);
+        return;
+    }
+#endif
     if (panorama > 0 && panelCount > 0) {
         // Panels stand all around, so the ground is in this picture too. A later one covers those before it.
         vec3 all = mix(coreAround(ray, 0.0), coreLinear(sky), smoothstep(-.06, .06, ray.z));
@@ -1719,6 +1785,18 @@ layout(location = 4) out vec4 gMirror;   // planar mirror colour (linear), its w
 layout(location = 5) out vec4 gHook;     // what a SURFACE hook adds to the finished colour
 layout(location = 6) out vec4 gLean;     // and how much of that colour it keeps, crease
 #endif
+#ifdef ASHEN_TRACED
+// Light along paths: these say what a surface is, and Vulkan lights it. fragColor holds light of its own.
+layout(location = 1) out vec4 gPlace;  // place relative to the camera origin, kind (0: its light is finished)
+layout(location = 2) out vec4 gPaint;  // linear base colour, roughness
+layout(location = 3) out vec4 gWays;   // shading normal and face normal, folded onto a square
+layout(location = 4) out vec4 gRound;  // the normal of the round surface, folded
+layout(location = 5) out vec4 gShares; // metal, glass, mirror at normal incidence, thinness
+vec2 foldedWay(vec3 n) {
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+    return n.z < 0.0 ? (1.0 - abs(n.yx)) * mix(vec2(-1.0), vec2(1.0), greaterThanEqual(n.xy, vec2(0.0))) : n.xy;
+}
+#endif
 uniform sampler2D mirrorMap;
 uniform vec2 targetSize;
 #if ASHEN_PAINT
@@ -1750,6 +1828,9 @@ uniform int coverage_; // samples a pixel
 uniform int shining; // 1: light itself, which adds to what is behind it and hides nothing
 #if !ASHEN_SCREEN
 uniform int seen; // 1: the picture without this surface is there to look at, for mirrors and glass
+#ifdef ASHEN_TRACED
+uniform float tracedFloor; // the most a mirroring floor mirrors head on, 0 = as ever (ASHEN_PATHS_FLOOR_MIRROR)
+#endif
 #endif
 
 // The fields Metal hooks read as in.name. position is top-down like Metal.
@@ -2404,6 +2485,11 @@ void main() {
         ambient = ASHEN_SOLAR > 0 ? coreDaylight(p, n, 0.0) : view.sunlightAndAmbient.w * sky;
 #endif
         direct = living(vFinish, vNormal, vLocal, fragIn.position.xy, n, v, vCameraPoint, facet, base, ambient, emitter, lit);
+#if defined(ASHEN_TRACED) && ASHEN_LIFE != 3
+        // There it returns the way the surface faces, as long as it is rough.
+        roughness = length(direct);
+        n = direct / max(roughness, 1e-6);
+#endif
         sheen = vec3(0.0);
     }
 #else
@@ -2610,6 +2696,10 @@ void main() {
 #endif
         rgb = mix(rgb, reflected, mirrorWeight);
     }
+#ifdef ASHEN_TRACED
+    // With a mirror of its own to keep, such a floor is wet all over unless a SURFACE hook below says where it is not.
+    if (tracedFloor > 0.0 && vReflection > 0.0 && vLies > .5) mirrorWeight = max(mirrorWeight, .2 * natRefl);
+#endif
     float mark = 0.0; // a mask the finishing hook can read, with clean edges
 #if ASHEN_SCREEN
     // A hook changes the finished colour, and the later passes have yet to finish
@@ -2670,6 +2760,74 @@ void main() {
     fragColor = vec4(rgb, mask);
 #endif
     if (smoke) fragColor.a = puff; // the blend reads it and leaves the alpha behind it alone
+#ifdef ASHEN_TRACED
+    if (ASHEN_LIFE == 3 || unlit || smoke) {
+        // Hair and finished pictures keep the light they were drawn with. They still shade others.
+        gPlace = gPaint = gWays = gRound = gShares = vec4(0.0);
+    } else {
+        float kind_ = mouth ? 5.0 : ASHEN_LIFE == 1 ? 2.0 : ASHEN_LIFE == 2 ? 3.0 : ASHEN_LIFE == 4 ? 4.0 : 1.0;
+        float rough_ = clamp(roughness, 0.0, 1.0), metal_ = saturate(metalness), mirror_ = .04;
+        if (kind_ == 2.0 || kind_ == 3.0) { metal_ = 0.0; mirror_ = .027; } // nearer to water than glass is
+        // Without paths, cloth and the other dull parts of a figure mirror nothing around them and take only a
+        // faint highlight. The whole mirror of a clear coat would turn black cloth grey.
+        else if (kind_ == 4.0) { metal_ = 0.0; mirror_ = .004; }
+        else if (kind_ == 5.0) { // enamel, or gums and tongue
+            rough_ = crown >= -.01 ? .19 : .24;
+            mirror_ = crown >= -.01 ? .052 : .02;
+            metal_ = 0.0;
+        }
+        else if (figure) {
+            bool flesh_ = vFinish.z > -2.5;
+            rough_ = flesh_ ? .48 : vFinish.z > -3.5 ? .6 : vFinish.z > -4.5 ? .08 : .85;
+            metal_ = 0.0; mirror_ = flesh_ ? .027 : vFinish.z > -4.5 ? .04 : .004;
+        }
+        // A wet or polished floor, or a puddle of a SURFACE hook, mirrors what the paths find above it.
+        bool floor_ = vReflection > 0.0 && vLies > .5;
+        float wet_ = tracedFloor > 0.0 ? mirrorWeight : max(mirrorWeight, floor_ ? .2 * natRefl : 0.0);
+        float most_ = tracedFloor > 0.0 ? tracedFloor : .2;
+        if (wet_ > .01 && !figure) {
+            mirror_ = clamp(wet_, min(.02, most_), most_);
+            rough_ = mix(rough_, .08, smoothstep(.02, .2, wet_));
+        }
+        else if (tracedFloor > 0.0 && floor_ && !figure) mirror_ = min(mirror_, most_); // what is dry mirrors no more
+        vec3 round_ = normalize(vNormal), normal_ = n;
+        if (dot(round_, facet) < 0.0) round_ = -round_;
+        if (dot(round_, facet) < .25) round_ = facet;
+        if (dot(normal_, round_) < 0.0) normal_ = -normal_;
+        vec3 own_ = base * emission + aglow;
+#if ASHEN_LIFE == 1
+        if (!mouth) own_ += lit * emitter.energy * saturate(dot(n, emitter.direction)) * tracedFuzz * tracedDown;
+#elif ASHEN_LIFE == 2
+        own_ += tracedGlint;
+#endif
+        {   // What a SURFACE hook adds comes as light of its own, as on the Mac.
+            vec3 rgb = coreGamma(max(own_, vec3(0.0)));
+            float mark = 0.0, clear = 0.0;
+            // ASHEN_SURFACE
+            own_ = coreLinear(rgb);
+        }
+#if ASHEN_LIFE && ASHEN_TRACED_SCREEN
+        // A shot may let ears glow or down catch the sun by adding to the shine of a figure. With screen passes the
+        // hook has run twice there, as it has above and here, and both additions show in the drawing without paths.
+        if (!mouth) own_ += sheen;
+#endif
+        fragColor = vec4(own_, 1.0);
+        gPlace = vec4(vCameraPoint, kind_);
+        gPaint = vec4(saturate(base), rough_);
+        gWays = vec4(foldedWay(normal_), foldedWay(facet));
+#if ASHEN_LIFE == 1
+        gRound = vec4(foldedWay(round_), tracedWet, tracedOil);
+#else
+        gRound = vec4(foldedWay(round_), 0.0, 0.0);
+#endif
+        gShares = vec4(metal_, 0.0, mirror_, 0.0);
+#if ASHEN_LIFE == 1
+        if (!mouth) gShares = vec4(tracedGlow.rg, mirror_, tracedGlow.b);  // skin is no metal and not thin
+#elif ASHEN_LIFE == 2
+        gShares.y = tracedHaze;                                             // an eye has no metal there
+#endif
+    }
+#endif
 }
 
 //// thick.frag
@@ -3403,6 +3561,9 @@ void main() {
 layout(location=0) out vec4 fragColor;
 layout(location=1) out vec4 fragLight;
 uniform sampler2D coreImage;
+uniform sampler2D kindMap;  // of paths that light the figures alone: what kind of surface each dot shows
+uniform int figures;        // 1: leave out the figures, which the paths add
+uniform int part;           // 1: the picture is of those figures alone, its w the share of a dot they cover
 #if ASHEN_MANY
 uniform sampler2DMS coreSamples;
 uniform int coverage_; // samples a pixel
@@ -3421,9 +3582,13 @@ void main() {
         c.rgb = seen;
     }
 #else
-    c.rgb = seenLight(c.rgb, much);
+    // A dot at the edge of a figure holds its light in part only. The eye takes the light and then the part: taken the
+    // other way round, what is past white would weigh too much and burn out together with what lies behind.
+    float covered = part == 1 ? max(c.a, 1.0e-4) : 1.0;
+    c.rgb = seenLight(c.rgb / covered, much) * covered;
 #endif
     fragColor = c * share;
+    if (figures == 1 && texelFetch(kindMap, at, 0).w >= 1.5) { fragColor.rgb = vec3(0.0); fragLight.rgb = vec3(0.0); }
 }
 
 //// nearest.frag
