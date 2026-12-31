@@ -125,7 +125,7 @@ class ArmShare(unittest.TestCase):
                 pass
 
             build = lru_cache(maxsize=None)(lambda name: character.Detailni(name))
-            character = SimpleNamespace(CACHE=old, Detailni=Figure, postava=build)
+            character = SimpleNamespace(CACHE=old, Detailni=Figure, postava=build, Tvar=type("Tvar", (), {}))      # a character that fits no normals of its own
             (old/"a-bunda-1.npz").write_bytes(b"x")
             (old/"a-hands-1.npz").write_bytes(b"y")
             plain = np.load(parts/"bunda-vaha.npy").astype(float)

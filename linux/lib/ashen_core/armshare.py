@@ -337,7 +337,7 @@ def use(character, posing, shares, cache):
                 parts[name] = mixed(type(mesh))(rebound(mesh.rest, bind, pair), bind, mesh.bones, self.meshes[name].pick)
         return parts, places
 
-    if shaped := getattr(character, "Tvar", None):
+    if hasattr(shaped := getattr(character, "Tvar", None), "opravene"):
         fix = shaped.opravene
 
         def opravene(self, points, normals, joints, bones):
