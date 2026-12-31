@@ -220,6 +220,8 @@ class PutInPlace(unittest.TestCase):
         np.testing.assert_allclose(bent["right_arm.3"], at, atol=.005)
         np.testing.assert_allclose(bent["left_leg.2"], upright["left_leg.2"], atol=1e-9)
         np.testing.assert_allclose(stood(hooked=False)[0]["right_arm"], upright["right_arm"], atol=.005)     # the pose is obeyed
+        beyond = dict(reach=(0, -.9, .1))
+        np.testing.assert_allclose(stood(**beyond)[0]["right_arm.3"], stood(posed=False, **beyond)[0]["right_arm.3"], atol=1e-9)
         near = dict(reach=(0, -.3, -.2))
         np.testing.assert_allclose(stood(**near)[0]["right_arm"], stood(posed=False, **near)[0]["right_arm"], atol=1e-9)
 

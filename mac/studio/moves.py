@@ -428,7 +428,8 @@ class Mover:
 
     def within(self, turn, go, put, went, v):
         """The lean of a shot of its own, cut to what may be added: the chest stays within what a back can do, however the
-        pose has turned it already, and no hand is left further short of its point than it was."""
+        pose has turned it already, and no hand is left further short of its point than it was. A hand that is all but out
+        of reach without it keeps the back still, or it would move from where the shot has seen it."""
         arms = [n for n in self.arms if "at" in put.get(n, {})]; R, T = self.f.turns(turn)
         chest = lambda n: self.f.start[self.f.up[self.f.named[n]]]+self.f.grown[self.f.named[n]]
         M = R[chest(arms[0])]; angle = np.arccos(np.clip((np.trace(M)-1)/2, -1., 1.)); w = np.array([M[2, 1]-M[1, 2], M[0, 2]-M[2, 0], M[1, 0]-M[0, 1]])*(.5*angle/np.sin(angle) if angle > 1e-6 else .5)
@@ -441,6 +442,7 @@ class Mover:
         leaned = dict(turn); self.spine(leaned, spin(self.side*v[0]) @ spin(self.ahead*v[1]) @ spin(UP*v[2])); R2, T2 = self.f.turns(leaned); share = 1.
         for name in arms:
             (before, most), (after, _) = needs(R, T, name), needs(R2, T2, name)
+            share = min(share, float(ease(0., self.SLACK, most-before)))
             if after > most and after > before: share = min(share, max(0., (most-before)/(after-before)))
         return v*share
 
@@ -458,6 +460,7 @@ class Mover:
     answers_posed = True      # in a shot with hands of its own the back answers also over a turn the pose gives the trunk
     FAR, HIGH = (.8, 1.), (.15, 1.)      # there only from this share of a straight arm and from this far up on
     BACK = ((-60., 25.), (-25., 25.), (-40., 40.))      # degrees the chest may bend forwards and back, to the sides and twist
+    SLACK = .05      # metres an arm has to spare before the whole answer is added; with none to spare nothing is
     stirs = True      # False: a figure nobody told anything stands as it is, as when a move has been taken out of its list
 
     def hands(self, turn, go, put, went=None, busy=None):
