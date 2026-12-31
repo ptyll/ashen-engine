@@ -188,5 +188,31 @@ class Skating(unittest.TestCase):
         np.testing.assert_allclose(before, after, atol=.01)
 
 
+class PutInPlace(unittest.TestCase):
+    """What a shot puts in place of a part of the mover may know only what that part once took."""
+
+    def stood(self, answering=True, grip=False):
+        """A person whose right hand reaches far up and ahead, moved through a hands that knows three things only."""
+        body = person()
+        mover = body.mover
+        mover.hands = lambda turn, go, put, kept=mover.hands: kept(turn, go, put)
+        mover.curl = lambda finger, much: {}
+        mover.answering = answering
+        at = (body.limbs[body.named["right_arm"]].joints[0]+[0, -.42, .3])*100
+        hand = {"at": at.tolist(), **({"grip": .5} if grip else {})}
+        R, T = body.standing(0., [], {"right_arm": hand}, None)
+        head = R[body.start[body.named["head"]]]
+        return body.places(R, T), head, at/100
+
+    def test_the_hand_arrives_the_back_answers_and_the_head_stays(self):
+        bent, head, at = self.stood(grip=True)
+        upright, kept, _ = self.stood(answering=False)
+        for places in (bent, upright):
+            np.testing.assert_allclose(places["right_arm.3"], at, atol=.005)
+        np.testing.assert_allclose(head, kept, atol=1e-6)
+        self.assertGreater(np.linalg.norm(bent["right_arm"]-upright["right_arm"]), .01)     # the shoulder goes with the back
+        np.testing.assert_allclose(bent["left_leg.2"], upright["left_leg.2"], atol=1e-9)
+
+
 if __name__ == "__main__":
     unittest.main()

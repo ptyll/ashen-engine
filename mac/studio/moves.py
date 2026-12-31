@@ -424,11 +424,30 @@ class Mover:
         if not np.any(v): return
         lean = spin(self.side*v[0]) @ spin(self.ahead*v[1]) @ spin(UP*v[2]); self.spine(turn, lean); self.nods(turn, part(lean.T, .85))
 
-    def hands(self, turn, go, put, went, busy):
+    def steadily(self, turn, go, put, went, busy):
+        """answers, with the head left looking where it did before."""
+        n = self.head or self.neck
+        if not n: return self.answers(turn, go, put, went, busy)
+        i = self.f.start[self.f.named[n]]; before = self.f.turns(turn)[0][i]
+        self.answers(turn, go, put, went, busy)
+        after = self.f.turns(turn)[0][i]
+        if not np.array_equal(after, before): turn[n] = turn.get(n, I) @ after.T @ before
+
+    answering = True      # the back answers a far hand also when a hands put in place of this one passes it on
+
+    def hands(self, turn, go, put, went=None, busy=None):
         """Bring each arm to where its hand was put: `at` is the root of the fingers in centimetres, as the figure stands
         on the floor. `fingers` and `palm` are ways the hand points and faces, `elbow` the way the elbow goes and `grip` closes it.
-        A hand that is only told how to point or face finds its own place, as a person shows it: elbow low, the forearm behind the hand. A move that uses the arms has them while it lasts."""
-        self.answers(turn, go, put, went, busy)
+        A hand that is only told how to point or face finds its own place, as a person shows it: elbow low, the forearm behind the hand. A move that uses the arms has them while it lasts.
+
+        A hands put in place of this one may pass on the first three only. The back still answers a far hand then, the
+        head keeps looking exactly where it did, and a hand that is not put anywhere stays as it is."""
+        if went is None:
+            went, busy = getattr(self.latest, "brought", (np.zeros(3), np.zeros(2)))
+            if self.answering: self.steadily(turn, go, put, went, busy)
+            busy = np.ones(2)
+        else:
+            self.answers(turn, go, put, went, busy)
         for name, q in put.items():
             if name not in self.arms: continue
             i = self.f.named[name]; l = self.f.limbs[i]; j = l.joints; n = len(j)-1; at = self.place(q["at"])+went if "at" in q else None
@@ -456,7 +475,7 @@ class Mover:
                 for k in self.fingers.get(name, ()):
                     much = q["grip"]; much = much if not isinstance(much, dict) else next((v for w, v in much.items() if w in k), much.get("rest", 0))
                     for v in [v for v in turn if v.split(".")[0] == k]: turn.pop(v)
-                    turn.update(self.curl(k, float(much), float(spread)))
+                    turn.update(self.curl(k, float(much), float(spread)) if spread else self.curl(k, float(much)))      # a curl put in place of this one may know two only
         return turn
 
     def stood(self, leg, own, q):
@@ -630,7 +649,7 @@ class Mover:
             elif name == "skate": slides.append((a, b, float(item.get("speed", 2.4*self.pace/1.18)))); skated.append((a, b, item))
             elif name in LIMBS: told.append(item)
             else: asked.append((name, a, b, own, item.get("by")))
-        alone = life > 0 and not told and len(self.walkers) == 2 and len(self.arms) == 2 and not slides and not asked      # nobody told it what to do with itself
+        alone = (life or 0) > 0 and not told and len(self.walkers) == 2 and len(self.arms) == 2 and not slides and not asked      # nobody told it what to do with itself
         if alone and life < 1:                                           # only half alive it is halfway between a statue and somebody
             still, awake = (self.moved(items, t, heading, v, put) for v in (0., 1.)); read = lambda q, k: (lambda m: m if np.ndim(m) == 2 else rotate(*m).astype(float))(q[0].get(k, I)); mix = lambda a, b: np.asarray(a)+(np.asarray(b)-a)*life
             return {k: read(still, k) @ part(read(still, k).T @ read(awake, k), life) for k in {**still[0], **awake[0]}}, *(mix(a, b) for a, b in zip(still[1:], awake[1:]))

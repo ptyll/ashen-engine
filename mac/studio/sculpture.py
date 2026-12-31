@@ -736,6 +736,7 @@ def along(bone, move):
 
 class Sculpture:
     """Finished meshes in metres, standing on the floor."""
+    flows = {}          # hair that hangs in a curtain, as hung() finds it; a kind with a hung() of its own has none
 
     def __init__(self, doc, made, key, finishes, known=()):
         self.finishes = finishes
