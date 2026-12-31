@@ -141,7 +141,7 @@ The launcher installs pinned HarfBuzz Python bindings and Shapely. Solid letters
 
 ## Quality
 
-Shots and agent scenes take `--quality standard`, `film` or `high`. Film is the default. `photo` needs a Mac with ray tracing. On Linux use `--quality high` and omit `--lighting` and `--paths` when adapting a photo shot.
+Shots and agent scenes take `--quality standard`, `film` or `high`. Film is the default. `photo` needs a Mac with ray tracing. On Linux use `--quality high` when adapting a photo shot, with `--lighting paths` if your card can [follow light along paths](#light-along-paths).
 
 These historical CPU measurements predate lamp shadows and scene reflections.
 
@@ -191,13 +191,48 @@ Use up to 16 panels. `turn` rotates one in degrees. `toward` is the direction fr
 
 With raster lighting, `--samples` requests 1, 2 or 4 spatial samples per pixel. The default is 1 for draft or at least 12 subframes, otherwise 4. The driver can round up, for example from 2 to 4 on Mesa llvmpipe. Check `device.samples` in the receipt for the actual count. High and Reflections use one depth and normal per pixel. Increase `--subframes` to smooth edges in those modes.
 
+## Light along paths
+
+`--lighting paths` follows light from each visible place back to where it comes from, as on a Mac: soft sun and lamp shadows, bounced light, reflections of what is off screen and behind the camera, skin and light through thin flesh. OpenGL still draws what is seen. Vulkan ray queries follow the light, and the noise is settled before bloom and exposure.
+
+It needs [SlangPy](https://github.com/shader-slang/slangpy) and a card whose Vulkan driver offers acceleration structures and ray queries. It was built and tested on an NVIDIA RTX 4090 only. SlangPy is not one of the locked packages, so keep it apart from `.venv-linux/`, which setup replaces.
+
+```sh
+uv venv --python .venv-linux/bin/python .venv-paths
+uv pip install --python .venv-paths/bin/python slangpy==0.43.1
+export ASHEN_PATHS_LIB="$(.venv-paths/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+./run.sh agent preview examples/faces.json --lighting paths --quality high
+```
+
+SlangPy is under Apache 2.0 with the LLVM exception. Its wheel also carries NVIDIA OptiX headers under NVIDIA's own license. Ashen does not use them.
+
+`--paths` sets the paths per pixel of each frame, 128 unless set, shared among 2 to 128 subframes. Without SlangPy or ray queries, and for a shot that paths cannot follow yet, a warning says why and the picture is drawn with the lighting of its quality. `device.paths` in the receipt holds the count or the reason.
+
+Paths do not yet follow glass, fire and water, leaves, cover and copied crowds, daylight and its clouds, towns, beams in dusty air or `MOVE` hooks. Hair is drawn as before, without the light gathered on the screen, and casts shadows on the paths. A face keeps its down and an eye its painted shade and catch light, which paths would not find. What a `SURFACE` hook paints comes as light of its own, as on a Mac. `light.ambient` has no part, as all light comes from the sky, the sun, lamps and surfaces.
+
+Hair and parts with faces that are bent on the card (`ASHEN_CARD_HAIR`, `ASHEN_CARD_FACES`) are followed only with `ASHEN_PATHS_CARD=1`. Their rows are read on the card: OpenGL copies them into memory that both it and Vulkan hold, which takes `GL_EXT_memory_object_fd`, `GL_EXT_semaphore_fd` and `GL_NV_timeline_semaphore`. Where that cannot be, they go through the processor, and `ASHEN_PATHS_SHARE=0` asks for that. `device.paths_rows` in the receipt says which way they went.
+
+What every surface is, which OpenGL draws for each subframe, goes to Vulkan the same way and never passes through the processor where the memory can be shared; `device.paths_gbuffer` says which way it went.
+
+Hair and other things paths do not trace keep the light OpenGL gave them. Film without paths takes each sample of a pixel as the eye does, with little more to gain past white, but with paths these samples are averaged as they are, so a sun glint on a thin strand can stand out as a golden speck that flickers. `ASHEN_PATHS_SEEN=1` takes each of them as film does. A larger number does so only from that many times white on: more of the glint stays, and more of the specks.
+
+Paths let skin mirror the sky and the lamps in full, so wet lips and cheeks can look paler than in film without paths. `ASHEN_PATHS_SKIN_MIRROR` is the share of that mirror skin keeps, such as `0.25`. Unset it keeps all of it. Where skin is wet as lips are, `ASHEN_PATHS_LIP_MIRROR` gives it a share of its own, and `ASHEN_PATHS_OIL_MIRROR` does so for the samples that take the oil on skin, where the sheen of a cheek comes from. Both are as the rest of the skin unless said. The edge of a face against the light can be brought back in two ways: `ASHEN_PATHS_SKIN_EDGE` from 0 to 1 keeps the mirror of skin whole where it is seen at a slant, and `ASHEN_PATHS_SKIN_FUZZ` from 0 to 8 says how many times its usual share of the sun the down of a face catches (1 as it is).
+
+Every path asks the lights both for the mirror of skin and for its body where the eye first sees it, which costs up to two more shadow rays there and keeps small lamps from showing as sparks. A surface that glows inside a lamp is its bulb and takes no light from that lamp. What one path finds of a lamp off the mirror way of an eye, through the grain of its front, is capped, so a street lamp far off leaves no dot by the lid; a lamp the eye truly mirrors stays whole. Paths find their own shade: a sculpture that paints it on, such as gums and a tongue darkened for the inside of a mouth, gets it twice and can turn black there.
+
+A floor that mirrors (`reflection=1` in the mirror plane) is a polished mirror on paths, up to 0.2 of the light head on, which can wash out the pattern of wet paving. `ASHEN_PATHS_FLOOR_MIRROR`, such as `0.01`, is the most it mirrors head on instead. It also lets a `SURFACE` hook that sets `mirrorWeight` to 0 keep a dry place dull. Unset, the floor is as before.
+
+`ASHEN_PATHS_FIGURES=1` lets paths light the figures alone: skin, eyes, cloth and mouths. The floor, the sky, the rest of the scene and hair are drawn exactly as without paths, wet paving with its mirrored view included, and the figures' shadows and reflections on them too. What comes through thin skin from a sun behind it is what OpenGL found, and a ray says whether the sun reaches the far side. A frame costs the ordinary passes on top of the paths. It needs more than one subframe.
+
+What a SURFACE hook adds to `sheen` of a figure, such as ears that glow or down that catches the sun, shows on paths as it does without them: with screen passes the hook runs twice and both additions count, in a plain film none does.
+
 ## Bridge
 
 Only the full repository has the artwork. Use `./run.sh photo` for the arch or `./run.sh full --fps 60` for the eight-second flight. [Linux Bridge](linux/bridge.py) uses the original OpenGL passes. Full-size modes draw 1920 × 1080 with eight samples at 30 or 60 fps. Draft `still` and `preview` use 6 fps. Add `--require-gpu` to reject software rendering. See [Bridge controls](MAC.md#bridge) for edits, formats, comparison and encoding.
 
 ## What differs from the Mac
 
-- Studio accepts `standard`, `film` and `high`, with native SDR output. For traced light, MetalFX or HDR use a compatible Mac. OpenGL estimates reflections and bounce from visible surfaces. Glass inside glass is approximate.
+- Studio accepts `standard`, `film` and `high`, with native SDR output. For MetalFX, HDR or `photo` use a compatible Mac. OpenGL estimates reflections and bounce from visible surfaces unless the shot [follows light along paths](#light-along-paths). Glass inside glass is approximate.
 - Set sun power to zero or its colour to black to remove the disk and halo from the sky and reflections. The disk takes the colour of its light. It fades below a power of one and keeps its brightness above that, while direct light grows stronger.
 - Lamp shadows come from shadow maps instead of rays. A spotlight up to 120° takes one map. Wider spots, other lamps and the area light each take six. There is room for 48 maps. With eight or more subframes, lamps can take turns in groups, one group per four subframes. Try `--subframes 24` for many bulbs. With the built-in shader, above-average lights can use spare maps to stay on every turn. Changing the active set during an exposure can still affect lights that take turns. The weakest lamps that get no turn cast no shadow. Sunlight takes the colour of glass. Lamps shine through clear glass without taking its colour.
 - OpenGL expands copies and model poses into triangles. The packed scene fits 24 million rows, normally eight million triangles. Sculpture triangles can share a row where their corners meet. Reduce cover, visible copies or model detail if a landscape exceeds it. Sculptures can lose detail even with `--geometry original`.
