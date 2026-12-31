@@ -135,6 +135,78 @@ class Formed(Skin):
         return self.levels[id(b)]
 
 
+class Strands(Skin):
+    """A part of strands in the shape one film frame gives it, as a simulation of hair does. Its points lie in pairs beside
+    the points of n curves of K points each: `curves` are those points now and `start` those the part was made with, both
+    n x K x 3 in `unit` metres. A point moves as its curve does there, and its normal turns as the curve does. The points
+    are made when something asks for them; a card that draws the part makes them itself, so a new frame costs it only the
+    curves. `bind`, if given, holds the points on the bones in place of what held the part."""
+
+    def __init__(self, base, curves, start, unit=1., bind=None):
+        curves, start = (np.ascontiguousarray(a, "f4") for a in (curves, start))
+        if curves.shape != start.shape or curves.ndim != 3 or curves.shape[1] < 2 or curves.shape[2] != 3:
+            raise ValueError("Curves and their start must be n curves of the same K points in space")
+        self.__dict__.update({k: v for k, v in base.__dict__.items() if k not in ("made", "open", "positions", "normals", "surface", "ends", "still", "base", "levels")})
+        self.base, self.curves, self.start, self.unit, self.rigid, self.levels = base, curves, start, np.float32(unit), bind, {}
+        if bind is not None:
+            self.__dict__["bind"] = bind
+            self.tie = lambda own: bind[own]
+
+    def of(self, pick):
+        """The curve point beside each of the points `pick`, counted along all curves."""
+        own = self.__dict__.get("own")          # fewer points know which of the whole part they are
+        some = np.arange(2*self.curves.shape[0]*self.curves.shape[1])[pick] if own is None else own[pick]
+        return some//2
+
+    def moved(self, pick):
+        """How far the points `pick` went, in metres."""
+        q = self.of(pick)
+        return (self.curves.reshape(-1, 3)[q]-self.start.reshape(-1, 3)[q])*self.unit
+
+    def few(self, p, pick):
+        return p+self.moved(pick)
+
+    def __getattr__(self, k):
+        if k not in ("positions", "normals", "surface", "ends", "still") or "base" not in self.__dict__:
+            return super().__getattr__(k)
+        if k == "still":
+            v = getattr(self.base, "still", self.base.positions)
+        elif k == "surface":
+            v = self.base.surface
+        elif k == "ends":
+            v = self.positions.min(0), self.positions.max(0)
+        elif k == "positions":
+            v = self.base.positions+self.moved(slice(None))
+        else:
+            v = self.base.normals+(way(self.curves)-way(self.start)).reshape(-1, 3)[self.of(slice(None))]
+            v /= np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
+            v[np.einsum("ij,ij->i", self.base.normals, self.base.normals) <= 1e-12] = 0     # without a side in any shape
+        if k != "ends":
+            v.setflags(write=False)
+        self.__dict__[k] = v
+        return v
+
+    def seen(self, dot):
+        base = self.base.seen(dot) if isinstance(self.base, Skin) else self.base     # fewer points thin no further
+        if base is self.base:
+            return self
+        if id(base) not in self.levels:
+            out = Strands(base, self.curves, self.start, self.unit)
+            if self.rigid is not None:                  # the same points of it in every frame
+                held = base.__dict__.setdefault("ties", {})
+                if id(self.rigid) not in held:
+                    held[id(self.rigid)] = self.rigid, self.rigid[base.own]
+                out.rigid, out.__dict__["bind"] = self.rigid, held[id(self.rigid)][1]
+            self.levels[id(base)] = out
+        return self.levels[id(base)]
+
+
+def way(curves):
+    """The way each curve of n x K x 3 runs at each of its points, as long as one."""
+    along = np.gradient(curves, axis=1)
+    return along/np.maximum(np.linalg.norm(along, axis=-1, keepdims=True), 1e-9)
+
+
 def shared(these, at):
     """Which of these points are among `at`, and where there."""
     i = np.minimum(np.searchsorted(at, these), len(at)-1); k = np.flatnonzero(at[i] == these); return k, i[k]

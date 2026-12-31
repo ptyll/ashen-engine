@@ -17,6 +17,7 @@ FACED = WAYS / np.linalg.norm(WAYS, axis=1)[:, None]
 FINE = np.array([(a, b, 4-a-b) for a in range(5) for b in range(5-a)])/4  # evenly spread in a triangle
 MANY = 8                                             # threads at most, for each holds grids of its own
 MOST = 160                                           # cells along the longest side. More hair than that gets larger ones
+REACH = .004                                         # metres. Farther skin shades an eye no more
 
 
 def _spread(mesh, low, size, shape):
@@ -131,8 +132,11 @@ def opened(scene):
             rest.open = base.open
 
 
-def lidded(scene):
-    """How far each point of an eye is from the skin around it, in metres, as the lids stand in this pose."""
+def lidded(scene, card=None):
+    """How far each point of an eye is from the skin around it, in metres, as the lids stand in this pose. Skin that
+    `card` bends stays at rest on this side, so the card hands back its posed points around the eyes. With
+    ASHEN_CARD_LIDS=1 it finds the distances itself instead and writes them beside the rows. Until then each row of
+    such an eye says which point it is, as -1 for the first one, and the eye says in `lids` what the card needs."""
     scene = copy(scene)
     scene.objects = [copy(item) for item in scene.objects]
     groups = {}
@@ -144,14 +148,21 @@ def lidded(scene):
         for item in items:
             if item.mesh.alive != 10 or not skins:
                 continue
-            away = _away(item.mesh.positions, skins)
+            if card and card.finds_lids and any(card.near(m, item.mesh) for m in skins):
+                eye, kept = item.mesh, getattr(item.mesh, "open", (None, None))[1]
+                item.mesh = copy(eye)
+                item.mesh.open = None, -1-np.arange(len(eye.positions), dtype="f4")
+                item.mesh.lids = eye, skins, np.ones(len(eye.positions), "f4") if kept is None else kept
+                continue
+            near = [card.around(m, item.mesh) if card and hasattr(m, "card") else None for m in skins]
+            away = _away(item.mesh.positions, [n or m for n, m in zip(near, skins)])
             if away is not None:
                 item.mesh = copy(item.mesh)
                 item.mesh.open = None, away
     return scene
 
 
-def _away(eye, skins, reach=.004):
+def _away(eye, skins, reach=REACH):
     """How far each point of an eye is from the faces of some skins, at most `reach`, or None without any skin nearby.
     The points of a face lie too far apart, so some between them count as well."""
     from studio.clay import _at, _native
