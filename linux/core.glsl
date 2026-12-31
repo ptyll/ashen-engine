@@ -1064,7 +1064,13 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
         base *= exp(-contrast * vec3(.92, .78, .67));
     }
     if (broad > 0.0) height += broad * dry * (.04 + .055 * old) * (coreGrain(home * .42) - .5);
+#ifdef VJ_ATELIER
+    // Skin colour and normals on the scanned meshes already resolve medium scales.
+    // Keep fine pores in close-ups without embossing the same noise at a distance.
+    height *= .001 * mix(.40 + .20 * fine, .82, wet);
+#else
     height *= .001;
+#endif
     // light that wanders under pale skin softens its relief
     float hue = max(base.r, 1e-3), pale = smoothstep(.06, .45, hue), show = 1.0 + .5 * pale;
 #ifdef ASHEN_LIFELIKE
@@ -1099,6 +1105,10 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
             ink += marks * (s.other < .05 + .06 * sun ? 1.0 : 0.0) * (.5 + .7 * s.dice) * (1.0 - smoothstep(.6, 1.0, (s.near + ragged * .02) / (.035 + .035 * s.dice)));
         }
     }
+#ifdef VJ_ATELIER
+    blood *= .64;
+    ink *= .84;
+#endif
     base *= exp(-blood * vec3(.10, .74, .60) - ink * vec3(.46, .76, 1.0));
 #ifdef ASHEN_TRACED
     {   // Paths light it, see living in mac/metal/Core.metal. It returns the way it faces, as long as it is rough:
@@ -1172,6 +1182,9 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
     float covered = smoothstep(1.95, 3.75, place.x);
     base *= 1.0 - .35 * covered;
     shine *= 1.0 - .9 * covered;
+#ifdef VJ_ATELIER
+    shine *= mix(.64, .87, wet);
+#endif
 #ifdef ASHEN_PEACH_FUZZ
     // The down grows in small clumps, thins where skin is oily and there is none under the hair of a head.
     shine += fuzz * mix(1.0, .35 + 1.3 * smoothstep(.35, .85, hairs), fine) * (1.0 - .75 * smoothstep(.4, .8, film)) * (1.0 - covered);
@@ -1283,6 +1296,9 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
         // More light, a smaller pupil: a night scene leaves it wide.
         float dark = 1.0 - smoothstep(.12, 1.6, dot(emitter.energy, vec3(.3, .59, .11)));
         float hole = mix(.29, .40, dark);
+#ifdef VJ_ATELIER
+        hole += .028;
+#endif
         pupil_ = hole;
         float wavy = .52 + .14 * (coreGrain(vec3(dir * 7.0, 4.0)) - .5);
         // Fibres run out from the pupil, wander, break off and leave hollows: no two sectors alike.
@@ -1301,10 +1317,20 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
         // Small on the screen the colour reads stronger than close by: far off it goes toward a dark grey blue.
         float away = smoothstep(.025, .09, max(length(ux), length(uy)));
         iris = mix(iris, vec3(dot(iris, vec3(.3, .59, .11))) * vec3(.93, 1.0, 1.07), .55 * away) * (1.0 - .2 * away);
+#ifdef VJ_ATELIER
+        // A cooler grey limbus, warm collarette and a soft shadow from the upper lid.
+        float shade = smoothstep(-.40, .50, at.y);
+        float value = dot(iris, vec3(.24, .64, .12));
+        iris = mix(iris, vec3(value), .30) * vec3(.70, .616, .574);
+        iris *= (1.0 - .57 * shade) * (1.0 - .34 * smoothstep(.71, .98, r));
+#endif
         float soft = .045 + .6 * w;
         iris = mix(vec3(.0012, .0010, .0012), iris, smoothstep(hole - soft, hole + soft, r));
         float thread = smoothstep(.80, 1.0, 1.0 - abs(coreGrain(vec3(uv * vec2(1.1, 3.0) + 2.2 * coreGrain(vec3(uv * 1.4, 3.0)), 7.0)) - .5) * 5.0) * smoothstep(1.3, 2.1, far) * sharp;
         white = mix(base_in, vec3(.45, .17, .15), .28 * thread);
+#ifdef VJ_ATELIER
+        white *= vec3(1.02, 1.09, 1.13);
+#endif
         white *= mix(vec3(.58, .62, .68), vec3(1.0), smoothstep(.96, 1.55, far));      // where the white turns into the iris
         edge = smoothstep(.89 - w * .5, 1.13 + w * .5, far);
         base = mix(iris, white, edge);
@@ -1445,7 +1471,19 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
         // Above the pupil and a little to the side the light stands on, in both eyes alike, and never under a lid.
         vec3 aside = normalize(cross(vec3(0.0, 0.0, 1.0), v));
         vec3 wetAt = normalize(v + .13 * vec3(0.0, 0.0, 1.0) + .15 * clamp(4.0 * dot(emitter.direction, aside), -1.0, 1.0) * aside);
+#ifdef VJ_ATELIER
+        // Angular reflection of the softbox. Use the corneal normal and filter
+        // its edges as it becomes subpixel. The eyelid mesh occludes it.
+        vec3 up = normalize(cross(v, aside));
+        vec3 box = normalize(v + .012 * up - .065 * aside + .076 * (emitter.direction - v));
+        vec2 delta = vec2(dot(n - box, aside), dot(n - box, up));
+        vec2 width = vec2(.063, .040), aa = vec2(.009 + .23 * w);
+        vec2 cover = (clamp(delta + width, -aa, aa) - clamp(delta - width, -aa, aa)) / (2.0 * aa);
+        float glimmer = cover.x * cover.y * smoothstep(.0, .0007, vOpen) * (1.0 - nook);
+        fill += (.95 * emitter.energy + .75 * around_) * glimmer * smoothstep(.85, .99, dot(n, box));
+#else
         fill += (.62 * emitter.energy + .9 * around_) * (spot * spot / blur) * exp((saturate(dot(n, wetAt)) - 1.0) * 3.0 / blur) * smoothstep(.0002, .0011, vOpen);
+#endif
     }
     base *= mix(vec3(1.0), vec3(2.3, 1.8, 1.6), nook * nook);
     if (finish.z < -10.1) {
@@ -1508,6 +1546,9 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
         base *= 1.0 + fine * .9 * (coreGrain(vec3(x * 4.5, y, 31.0)) - .5) + broad * .8 * (coreGrain(vec3(x * .9, y * .5, 5.0)) - .5);
     }
     float rough = (body ? .5 : combed ? .38 : .34) - .106 * wet, shift = .045;
+#ifdef VJ_ATELIER
+    if (finish.z > -11.2) rough += .064;
+#endif
     vec3 B = vec3(rough * rough, rough * rough * .5, rough * rough * 2.0) + .02;
     vec3 c = clamp(base, vec3(.002), vec3(.96)), all = vec3(0.0);
     float sv = dot(T, v);
@@ -1531,6 +1572,10 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
         // what bounces on between strands
         s += .32 * sqrt(c) * c / max(.05, sqrt(dot(c, vec3(.3, .59, .11)))) * saturate((dot(facing, l) + 1.0) * .25);
         if (finish.z < -11.2) s /= 1.0 + s / ((combed ? .03 + .15 * wet : .012) + (combed ? .26 : .12) * sqrt(c));
+#ifdef VJ_ATELIER
+        // Limit mirror-like flashes on single fibres without dimming the brows.
+        if (finish.z > -11.2) s /= 1.0 + s / (.12 + .49 * sqrt(c));
+#endif
 #ifdef ASHEN_LIFELIKE
         if (fromSun) a.light *= sunHere;
 #endif
