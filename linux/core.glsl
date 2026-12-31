@@ -799,10 +799,14 @@ struct Arrival { vec3 direction, light; };
 float tracedFuzz = 0.0;     // how much of the sun the down of a face catches, which paths do not find
 vec3 tracedGlint = vec3(0.0); // the catch light of an eye, which is painted on and not mirrored
 float tracedHaze = 0.0;       // how much of a broad light the wet front of an eye keeps, 0 = as the paths have it
+float tracedNook = 0.0;       // the narrow end of a made eye gets a calm light: it mirrors nothing
 float tracedWet = 0.0;      // how wet skin is as lips are, and whether this sample takes the oil on it, so that each
 float tracedOil = 0.0;      // may keep a share of its mirror of its own
 vec3 tracedGlow = vec3(0.0); // what comes through thin skin from the sun behind it
 uniform float tracedDown;   // how many times its share of the sun the down catches (ASHEN_PATHS_SKIN_FUZZ)
+#endif
+#ifndef ASHEN_LIFELIKE
+const float vOpen = 1.0;    // plain corners carry no openness: a made eye is drawn as one whose lids stand away
 #endif
 #ifdef ASHEN_LIFELIKE
 in float vOpen;
@@ -1218,11 +1222,44 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
     vec3 px = dFdx(p), py = dFdy(p), r1 = cross(py, n), r2 = cross(n, px);
     float det = dot(px, r1);
     det = abs(det) < 1e-18 ? 1e-18 : det;
-    vec3 X = normalize((r1 * ux.x + r2 * uy.x) / det), Z = normalize((r1 * ux.y + r2 * uy.y) / det), F = normalize(n - .46 * (uv.x * X + uv.y * Z));
-    // Refract toward the pole. The depth goes to zero at the limbus.
-    vec2 at = uv + .31 * max(0.0, 1.0 - far * far) * vec2(dot(n - v, X), dot(n - v, Z));
+    // A made eye: finish.z -9.62 or -9.68. The surface stands still with the head, only the iris slides over it, so
+    // whatever belongs to the lids goes by vOpen and by the way the surface faces, and the white is the vertex colour.
+    bool made = finish.z > -9.75 && finish.z < -9.55;
+    // Up to .02 off the mark: a point of the white running into the outer corner. Deep between the lids and turned
+    // aside, it gets a calm light: lamp shadows speckle it there and the sky turns it blue.
+    float nook = made ? saturate(abs(finish.z - (finish.z > -9.65 ? -9.62 : -9.68)) * 50.0 - .01) : 0.0;
+    // Only a night close-up gets it: far off or in sun a light corner reads as a bright spot.
+    float small_ = smoothstep(.025, .09, max(length(ux), length(uy)));
+    base *= mix(vec3(1.0), vec3(.49, .47, .50), nook * small_);
+    nook *= 1.0 - small_;
+    float nightly = 1.0 - smoothstep(.12, 1.6, dot(emitter.energy, vec3(.3, .59, .11)));
+    nook *= nightly;
+    vec3 X, Z, F;
+    vec2 at;
+    if (made) {
+        // uv is the direction from the middle of the eye over sin 23 deg, so how much of each axis the normal holds is
+        // known. Taken as the root of small differences it would flip at uv = 0: a line through the pupil.
+        vec2 lean = clamp(uv * .3907, -.9, .9);
+        float a = lean.x, b = lean.y;
+        vec3 gx = normalize((r1 * ux.x + r2 * uy.x) / det) * sqrt(1.0 - a * a), gz = normalize((r1 * ux.y + r2 * uy.y) / det) * sqrt(1.0 - b * b);
+        X = normalize(gx + n * a);
+        Z = normalize(gz + n * b - X * dot(gz + n * b, X));
+        F = cross(X, Z);
+        // Look through the clear front at the iris lying behind it.
+        at = uv;
+        vec3 down = refract(-v, n, 1.0 / 1.336);
+        if (far < 1.02 && foot < .25) {
+            float t = .46 * max(0.0, 1.0 - far * far) / max(.25, -dot(down, F));
+            at = uv + t * vec2(dot(down, X), dot(down, Z));
+        }
+    } else {
+        X = normalize((r1 * ux.x + r2 * uy.x) / det), Z = normalize((r1 * ux.y + r2 * uy.y) / det), F = normalize(n - .46 * (uv.x * X + uv.y * Z));
+        // Refract toward the pole. The depth goes to zero at the limbus.
+        at = uv + .31 * max(0.0, 1.0 - far * far) * vec2(dot(n - v, X), dot(n - v, Z));
+    }
     float r = length(at), w = clamp(foot, .012, .3), sharp = 1.0 - smoothstep(.03, .2, foot);
     vec2 dir = at / max(r, 1e-4);
+    float pupil_ = .29;
     float pupil = .48 - .19 * smoothstep(.2, 3.5, dot(fill + emitter.energy, vec3(.3, .59, .11))), ring = .50 + .05 * (coreGrain(vec3(dir * 3.0, 2.0)) - .5);
     float strands = .5 * coreGrain(vec3(dir * 13.0, r * 1.7)) + .3 * coreGrain(vec3(dir * 29.0, r * 2.3 + 5.0)) + .2 * coreGrain(vec3(dir * 61.0, r * 3.1 + 9.0));
     vec3 iris = base * (1.0 + sharp * 1.45 * (strands - .5));
@@ -1236,51 +1273,143 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
     white = mix(white, vec3(.60, .24, .20), .33 * veins);
     white *= mix(vec3(.80, .86, .95), vec3(1.0), smoothstep(.98, 1.25, far));
     float edge = smoothstep(.86 - w * .5, 1.12 + w * .5, far);
+    vec3 base_in = base;
     base = mix(iris, white, edge);
+    if (made) {
+        bool fair = finish.z > -9.65;
+        vec3 pale = fair ? vec3(.140, .225, .312) : vec3(.118, .168, .214), deep = fair ? vec3(.038, .070, .112) : vec3(.034, .052, .074);
+        vec3 ruff = fair ? vec3(.215, .185, .135) : vec3(.170, .132, .090);
+        float grain = coreGrain(vec3(dir * 3.0, 2.0));
+        // More light, a smaller pupil: a night scene leaves it wide.
+        float dark = 1.0 - smoothstep(.12, 1.6, dot(emitter.energy, vec3(.3, .59, .11)));
+        float hole = mix(.29, .40, dark);
+        pupil_ = hole;
+        float wavy = .52 + .14 * (coreGrain(vec3(dir * 7.0, 4.0)) - .5);
+        // Fibres run out from the pupil, wander, break off and leave hollows: no two sectors alike.
+        vec2 bent = normalize(dir + .05 * (vec2(coreGrain(vec3(at * 4.0, 11.0)), coreGrain(vec3(at * 4.0, 23.0))) - .5)
+                                  + .014 * (vec2(coreGrain(vec3(at * 13.0, 51.0)), coreGrain(vec3(at * 13.0, 63.0))) - .5));
+        float fibres = .42 * coreGrain(vec3(bent * 15.0, r * 2.6)) + .34 * coreGrain(vec3(bent * 33.0, r * 4.2 + 5.0)) + .24 * coreGrain(vec3(bent * 64.0, r * 6.0 + 9.0));
+        float cloud = coreGrain(vec3(at * 4.2, 40.0)) - .5;
+        iris = mix(deep, pale, mix(.55, smoothstep(.26, .74, fibres + .30 * cloud), mix(.25, .9, sharp)));
+        iris = mix(iris, ruff, (1.0 - smoothstep(wavy - .20, wavy + .03, r)) * clamp(.62 + 1.1 * cloud + .5 * (fibres - .5), 0.0, 1.0));
+        iris *= 1.0 + sharp * (.34 * exp(-pow((r - wavy) / .05, 2.0)) - .24 * smoothstep(.60, .78, coreGrain(vec3(at * 11.0, 19.0))) * smoothstep(wavy - .06, wavy + .08, r) * (1.0 - smoothstep(.74, .88, r)));
+        iris *= 1.0 - sharp * .14 * smoothstep(.55, .78, coreGrain(vec3(r * 17.0, grain * 2.0, 31.0))) * smoothstep(.62, .72, r);
+        // The clear front gathers light and throws it on the far side of the iris.
+        vec2 sunk = vec2(dot(emitter.direction, X), dot(emitter.direction, Z));
+        iris *= 1.0 + clamp(-.75 * dot(at, sunk), -.22, .40) * smoothstep(.25, .6, r);
+        iris = mix(iris, iris * vec3(.13, .17, .23), smoothstep(.70, 1.02, r));      // the soft dark ring round it
+        // Small on the screen the colour reads stronger than close by: far off it goes toward a dark grey blue.
+        float away = smoothstep(.025, .09, max(length(ux), length(uy)));
+        iris = mix(iris, vec3(dot(iris, vec3(.3, .59, .11))) * vec3(.93, 1.0, 1.07), .55 * away) * (1.0 - .2 * away);
+        float soft = .045 + .6 * w;
+        iris = mix(vec3(.0012, .0010, .0012), iris, smoothstep(hole - soft, hole + soft, r));
+        float thread = smoothstep(.80, 1.0, 1.0 - abs(coreGrain(vec3(uv * vec2(1.1, 3.0) + 2.2 * coreGrain(vec3(uv * 1.4, 3.0)), 7.0)) - .5) * 5.0) * smoothstep(1.3, 2.1, far) * sharp;
+        white = mix(base_in, vec3(.45, .17, .15), .28 * thread);
+        white *= mix(vec3(.58, .62, .68), vec3(1.0), smoothstep(.96, 1.55, far));      // where the white turns into the iris
+        edge = smoothstep(.89 - w * .5, 1.13 + w * .5, far);
+        base = mix(iris, white, edge);
+    }
 #ifdef ASHEN_TRACED
     // Paths mirror the clear front and find what the lids hide. A soft light from the front still leaves the white flat,
     // so the painted shade of the upper lid and of the corners stays, and the catch light and the tears are added.
     float hooded = 1.0 - .74 * smoothstep(-.15, .62, uv.y), cornered = 1.0 - .5 * smoothstep(1.05, 2.2, abs(uv.x));
+    if (made) {                             // uv turns with the gaze here, the surface stands: shade by the way it faces
+        hooded = 1.0 - .62 * smoothstep(-.06, .40, n.z);
+        cornered = 1.0;
+    }
     base *= mix(1.0, cornered, .6 * edge) * mix(1.0, mix(.62, 1.0, hooded), .75);
 #ifdef ASHEN_LIFELIKE
     float wept = (1.0 - smoothstep(-.5, .1, uv.y)) * (1.0 - smoothstep(.0005, .0017, vOpen));
-    n = bumped(n, p, .00045 * wept * wept);
+    if (made) wept = (1.0 - smoothstep(-.30, .02, n.z)) * (1.0 - smoothstep(.0005, .0022, vOpen));
+    if (!made) n = bumped(n, p, .00045 * wept * wept);
 #endif
-    float caught = .048 + .4 * emitter.spread, soft_ = caught * caught + .45 * w * w;
-    tracedGlint = .58 * emitter.energy * (caught * caught / soft_) * exp((saturate(dot(n, normalize(.59 * emitter.direction + v))) - 1.0) * 3.0 / soft_) * hooded;
+    float caught = made ? .052 + .05 * emitter.spread : .048 + .4 * emitter.spread, soft_ = caught * caught + .45 * w * w;
+    vec3 caughtFrom = emitter.direction;
+    if (made) caughtFrom = normalize(vec3(caughtFrom.xy, clamp(caughtFrom.z, -.05, .22)));
+    tracedGlint = .58 * emitter.energy * (caught * caught / soft_) * exp((saturate(dot(n, normalize(.59 * caughtFrom + v))) - 1.0) * 3.0 / soft_) * (made ? 1.0 : hooded);
+    if (made) {
+        // The same shade under the upper lid, the same wet glint and the same haze on broad lights as without paths.
+        float ragged = .0016 * (coreGrain(vec3(uv.x * 9.0, uv.y * 1.5, 77.0)) - .5);
+        base *= 1.0 - .58 * smoothstep(-.12, .16, n.z) * (1.0 - smoothstep(.0008, .0058, vOpen + ragged));
+        vec3 aside = normalize(cross(vec3(0.0, 0.0, 1.0), v));
+        vec3 wetAt = normalize(v + .13 * vec3(0.0, 0.0, 1.0) + .15 * clamp(4.0 * dot(emitter.direction, aside), -1.0, 1.0) * aside);
+        tracedGlint = (.62 * emitter.energy + .9 * fill) * (caught * caught / soft_) * exp((saturate(dot(n, wetAt)) - 1.0) * 3.0 / soft_) * smoothstep(.0002, .0011, vOpen);
+        tracedHaze = mix(mix(.04, .15, smoothstep(pupil_ - .05, pupil_ + .08, r)), .50, edge) * (1.0 - .65 * smoothstep(-.05, .40, n.z));
+        // The wet line along the lower lid, which paths leave in the dark of the lid.
+        float line_ = (1.0 - smoothstep(-.30, .02, n.z)) * (1.0 - smoothstep(.0004, .0011, vOpen));
+        tracedGlint += .09 * line_ * (fill + .3 * emitter.energy);
+        // Paths cap what a small lamp gives an eye so that it makes no dots; its spark is mirrored here as without them.
+        vec3 back_ = reflect(-v, n);
+        float f_ = .026 + .974 * pow(1.0 - saturate(dot(n, v)), 5.0);
+        for (int i = 0; i < int(view.room.x); ++i) {
+            CoreLamp lamp = view.lamps[i];
+            lamp.from.xyz = view.localLampEnds[2 * i].xyz;
+            lamp.to.xyz = view.localLampEnds[2 * i + 1].xyz;
+            float far2, wide = lamp.from.w;
+            vec3 q = lampPoint(lamp, p, .5, .5, far2) - p;
+            float along = dot(q, back_), off = length(q - back_ * along), small = along > 0.0 ? 1.0 - smoothstep(.06, .22, wide / along) : 0.0;
+            if (small > 0.0 && off < wide) tracedGlint += small * 2.4 * f_ * lamp.energy.rgb / max(1e-4, wide * wide) * (1.0 - smoothstep(.8, 1.0, off / wide)) * lampSeen(i, p, n, vec2(.5), 4);
+        }
+        // The narrow end in the outer corner mirrors no lamp and no sky, by day and by night: its normals are turned,
+        // and the paths would draw there a sharp piece of the horizon.
+        float corner_ = saturate(abs(finish.z - (finish.z > -9.65 ? -9.62 : -9.68)) * 50.0 - .01) * (1.0 - small_);
+        tracedNook = saturate(4.0 * corner_);
+        tracedGlint *= saturate(1.0 - 3.0 * corner_);
+    }
     return n * .06;
 #endif
     // The lids and lashes keep most of the light off the top of an eye and out of its corners.
     float lidded = 1.0 - .74 * smoothstep(-.15, .62, uv.y), corner = 1.0 - .5 * smoothstep(1.05, 2.2, abs(uv.x));
+    if (made) {
+        lidded = 1.0 - .62 * smoothstep(-.06, .40, n.z);
+        corner = 1.0;
+    }
 #ifdef ASHEN_LIFELIKE
     // vOpen is how far the lids are. They shade the eye, and tears stand along the lower one in a narrow rounded line.
-    float under = smoothstep(.0002, .0034, vOpen), low = 1.0 - smoothstep(-.5, .1, uv.y);
+    float under = max(smoothstep(.0002, .0034, vOpen), .7 * nook), low = 1.0 - smoothstep(-.5, .1, uv.y);
     base *= mix(1.0, mix(.30, 1.0, under), mix(.7, 1.0, edge)) * mix(1.0, corner, .6 * edge) * mix(.62, 1.0, lidded);
-    float tears = low * (1.0 - smoothstep(.0005, .0017, vOpen));
-    n = bumped(n, p, .00045 * tears * tears);
+    if (made) {
+        // The upper lid with its lashes throws a soft shade over the top of the iris and of the white, ragged at its edge.
+        float ragged = .0016 * (coreGrain(vec3(uv.x * 9.0, uv.y * 1.5, 77.0)) - .5);
+        base *= 1.0 - .58 * smoothstep(-.12, .16, n.z) * (1.0 - smoothstep(.0008, .0058, vOpen + ragged)) * (1.0 - .8 * nook);
+        low = 1.0 - smoothstep(-.30, .02, n.z);
+    }
+    float tears = low * (1.0 - smoothstep(.0005, made ? .0022 : .0017, vOpen));
+    // Not for a made eye: vOpen runs straight across each triangle, so a bump cut from its slope shows the triangles.
+    if (!made) n = bumped(n, p, .00045 * tears * tears);
 #else
     base *= mix(mix(1.0, lidded, .75), .62 * lidded * corner, edge);
     if (finish.z < -10.1) base *= .89 - .40 * smoothstep(-.6, .4, uv.y);
 #endif
+    vec3 around_ = fill;
     // What light an eye gets without the sun has mostly touched skin on its way.
     fill = mix(fill, dot(fill, vec3(.3, .59, .11)) * vec3(1.10, .97, .90), .62);
     vec3 bent = bumped(n, p, .00005 * coreGrain(vec3(uv * 3.0, 71.0)));
     int looks = onlySun() || view.shutter.w > 8.0 ? 1 : view.shutter.w > 2.0 ? 4 : 12;
     vec3 all = vec3(0.0);
     vec3 bowl = normalize(F - .42 * (X * at.x + Z * at.y));
+    // A made eye is smooth: asked by the facets of its mesh, the lamps' shadow maps break it into triangles.
+    if (nook > 0.0) n = normalize(mix(n, v, .8 * nook));
+    if (made) facet = n;
     for (int j = 0; j < looks; ++j) {
         vec4 dice = lampDice(pixel, j, looks);
         Arrival s = arriving(p, n, .3, dice, facet, emitter, lit, 0.0);
         vec3 soft = vec3(.30, .20, .15);
         vec3 onWhite = saturate((dot(n, s.direction) + soft) / (1.0 + soft)) / (1.0 + soft);
         float onIris = saturate(dot(bowl, s.direction)) * 1.15;
+        if (nook > 0.0) s.light = mix(s.light, .8 * emitter.energy, nook);
         all += base * s.light * mix(vec3(onIris), onWhite, edge) / float(looks);
     }
     fill *= base * mix(.85, 1.0, edge);
+    // The narrow end between the lids comes out darker and bluer than the white beside it: the sky here, and below
+    // what the lamps of the town add by the colour.
+    fill *= mix(vec3(1.0), vec3(2.6, 2.0, 1.8), nook * nook);
     // A wet mirror: it shows the lights and, where later passes shade it, the sky and the ground.
     all += lit * emitter.energy * .03 * lobe(saturate(dot(n, normalize(v + emitter.direction))), max(dot(n, v), .02), max(dot(n, emitter.direction), .02), .05) * saturate(dot(n, emitter.direction));
     vec3 m = edge > .5 ? bent : n, back = reflect(-v, m);
     float f = .026 + .974 * pow(1.0 - saturate(dot(m, v)), 5.0);
+    // How much of an even, broad source a made eye lets through: little over the pupil and the iris and at the top.
+    float haze = !made ? 1.0 : mix(mix(.04, .15, smoothstep(pupil_ - .05, pupil_ + .08, r)), .50, edge) * (1.0 - .65 * smoothstep(-.05, .40, n.z));
     for (int i = 0; i < int(view.room.x); ++i) {
         CoreLamp lamp = view.lamps[i];
         lamp.from.xyz = view.localLampEnds[2 * i].xyz;
@@ -1288,17 +1417,37 @@ vec3 living(vec3 finish, vec3 along, vec3 local, vec2 pixel, vec3 n, vec3 v, vec
         float far2, wide = lamp.from.w;
         vec3 q = lampPoint(lamp, p, .5, .5, far2) - p;
         float along = dot(q, back), off = length(q - back * along);
-        if (along > 0.0 && off < wide) all += f * lamp.energy.rgb / max(1e-4, wide * wide) * (1.0 - smoothstep(.8, 1.0, off / wide)) * lampSeen(i, p, facet, vec2(.5), 4);
+        // A spark or a bulb stays whole, a soft box that fills much of the view is one of the broad sources.
+        if (along > 0.0 && off < wide) all += saturate(1.0 - 4.0 * nook) * (made ? mix(1.0, haze, smoothstep(.06, .22, wide / along)) : 1.0) * (made ? 2.4 : 1.0) * f * lamp.energy.rgb / max(1e-4, wide * wide) * (1.0 - smoothstep(.8, 1.0, off / wide)) * lampSeen(i, p, facet, vec2(.5), 4);
     }
 #ifdef ASHEN_LIFELIKE
     // A lid hides a soft box only where it stands in the way, not wherever it shades the sky.
     float clear = panelled > 0.0 ? smoothstep(.0002, .0012, vOpen) : under;
-    fill += f * eyeMirrors(back) * mix(.15, 1.0, max(clear, tears));
+    vec3 glint = eyeMirrors(back);
+    if (made) {
+        glint *= 1.0 + 2.0 * smoothstep(3.0, 12.0, glint.g);
+        // What is far brighter than the light round the face, a spark, a lamp, a window, stays whole. The even sky
+        // round it is held down over the iris, so that the pupil stays black by day and by night.
+        // Brighter than twice all the light that falls on the face: the sky of a day stays below that.
+        float level = dot(glint, vec3(.3, .59, .11)), round_ = 2.0 * dot(around_ + emitter.energy, vec3(.3, .59, .11)) + .10;
+        float spark = smoothstep(round_, 3.0 * round_, level);
+        glint *= mix(haze, mix(1.0, .45, smoothstep(.05, .14, max(length(ux), length(uy)))), spark);
+    }
+    fill += f * glint * mix(.15, 1.0, max(clear, tears)) * saturate(1.0 - 3.0 * nook);
+    if (made) fill += .055 * tears * tears * (around_ + .25 * emitter.energy * saturate(emitter.direction.z));
 #elif ASHEN_SCREEN
     fill += f * coreAround(back, .1);
 #endif
-    float spot = .048 + .4 * emitter.spread, blur = spot * spot + .45 * w * w;
-    all += .58 * emitter.energy * (spot * spot / blur) * exp((saturate(dot(n, normalize(.59 * emitter.direction + v))) - 1.0) * 3.0 / blur) * lidded;
+    float spot = made ? .062 : .048 + .4 * emitter.spread, blur = spot * spot + .45 * w * w;
+    vec3 halfway = normalize(.59 * emitter.direction + v), gleam = emitter.energy * (made ? 0.0 : 1.0);
+    all += .58 * gleam * (spot * spot / blur) * exp((saturate(dot(n, halfway)) - 1.0) * 3.0 / blur) * lidded;
+    if (made) {
+        // Above the pupil and a little to the side the light stands on, in both eyes alike, and never under a lid.
+        vec3 aside = normalize(cross(vec3(0.0, 0.0, 1.0), v));
+        vec3 wetAt = normalize(v + .13 * vec3(0.0, 0.0, 1.0) + .15 * clamp(4.0 * dot(emitter.direction, aside), -1.0, 1.0) * aside);
+        fill += (.62 * emitter.energy + .9 * around_) * (spot * spot / blur) * exp((saturate(dot(n, wetAt)) - 1.0) * 3.0 / blur) * smoothstep(.0002, .0011, vOpen);
+    }
+    base *= mix(vec3(1.0), vec3(2.3, 1.8, 1.6), nook * nook);
     if (finish.z < -10.1) {
         vec3 least = 1.0 / (1.0 + (all + fill) * smoothstep(.025, .26, foot) * 3.0);
         all *= least;
@@ -2375,6 +2524,12 @@ void main() {
     vec3 light = emitter.direction;
     float nl = max(dot(n, light), 0.0);
     float spread = emitter.spread;
+    // A made eye is smooth and its mesh fine: judged by the facets, grazing light breaks it into triangles.
+    bool smoothEye = false;
+#if ASHEN_LIFE == 2
+    smoothEye = vFinish.z > -9.75 && vFinish.z < -9.55;
+#endif
+    vec3 eyeFace = smoothEye ? n : facet;
     if (spread > 0.0) {
         // Smooth the terminator over the angular diameter of the source.
         float facingLight = dot(n, light);
@@ -2383,14 +2538,14 @@ void main() {
             nl = edge * edge / (4.0 * spread);
         }
         lit = !unlit && facingLight > -max(.4, spread) ?
-              lampSeen(64, vCameraPoint, facet, vec2(coreShuffle(fragIn.position.xy + 11.0, view.shutter.z), coreShuffle(fragIn.position.yx + 23.0, view.shutter.z)), 12) : 1.0;
+              lampSeen(64, vCameraPoint, eyeFace, vec2(coreShuffle(fragIn.position.xy + 11.0, view.shutter.z), coreShuffle(fragIn.position.yx + 23.0, view.shutter.z)), 12) : 1.0;
     } else if (!unlit && lit > 0.0) emitter.energy *= sunThrough(vCameraPoint + n * .003);
 #if ASHEN_NATURE
     if (!unlit && spread <= 0.0 && lit > 0.0) lit *= natureVolumeShadow(p + n * .01, light);
 #endif
 #if ASHEN_PAINT
     // A coarse face that turns from the light goes dark by itself, before its rounded normal says so.
-    lit *= smoothstep(0.0, .16, dot(facet, light));
+    lit *= smoothstep(0.0, .16, dot(eyeFace, light));
 #endif
     vec3 sky = mix(vec3(.50, .43, .39), vec3(.81, .94, 1.13), .5 + .5 * n.z);
     // Convolve narrow specular lobes with the local angular footprint.
@@ -2819,6 +2974,9 @@ void main() {
         gRound = vec4(foldedWay(round_), tracedWet, tracedOil);
 #else
         gRound = vec4(foldedWay(round_), 0.0, 0.0);
+#endif
+#if ASHEN_LIFE == 2
+        mirror_ *= 1.0 - tracedNook;
 #endif
         gShares = vec4(metal_, 0.0, mirror_, 0.0);
 #if ASHEN_LIFE == 1
