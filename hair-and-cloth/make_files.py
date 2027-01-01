@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Writes figure.glb, hair.usda and cloth.json from code. Needs numpy and scipy, nothing else.
+"""Writes figure.glb, hair.usda, hair.json, cloth.json and collision.json from code. Needs numpy and scipy, nothing else.
 
     python make_files.py [output folder]
     python make_files.py --pack motion.usda reference-motion.usd        (needs usd-core)
 
 The figure is the one of ../make_sample.py. Here its ponytail is a node of its own, StandIn_Ponytail, and it wears
-a short capelet, StandIn_Capelet. An engine without hair or cloth shows both as they are. An engine with them hides
-the two nodes and draws hair.usda and the sheet described in cloth.json instead. CC0 1.0.
+a short capelet, StandIn_Capelet. An engine without hair or cloth shows both as they are. An engine with hair hides
+the first and draws the strands of hair.usda, moved as hair.json says. One with cloth hides the second and moves the
+sheet of cloth.json. Both meet the shapes of collision.json. Every setting is in exactly one of these files. CC0 1.0.
 """
 import json
 import sys
@@ -194,7 +195,8 @@ def strands(cap):
     return P, width, np.clip(color, 0, 1), guide
 
 
-def usda(P, width, color, guide):
+def usda(P, width, color):
+    """The strands alone: where they run, how thick they are and their colour. How they move is in hair.json."""
     def vec(a, form="%.5f"):
         return "["+", ".join("("+", ".join(form % x for x in row)+")" for row in a)+"]"
 
@@ -228,34 +230,6 @@ def Xform "Hair" (
         )
         color3f[] primvars:displayColor = {vec(color, "%.4f")} (
             interpolation = "uniform"
-        )
-
-        string primvars:hair:replacesNode = "StandIn_Ponytail" (
-            interpolation = "constant"
-        )
-        token[] primvars:hair:rootJoint = {"["+", ".join(['"Head"']*n)+"]"} (
-            interpolation = "uniform"
-        )
-        int[] primvars:hair:isGuide = {flat([int(i < GUIDES) for i in range(n)], "%d")} (
-            interpolation = "uniform"
-        )
-        int[] primvars:hair:guideCurve = {flat(guide, "%d")} (
-            interpolation = "uniform"
-        )
-        int primvars:hair:pinnedPoints = {PINNED} (
-            interpolation = "constant"
-        )
-        float primvars:hair:shapeHoldPerSecondSquared = 20 (
-            interpolation = "constant"
-        )
-        float primvars:hair:shapeHoldTieFactor = 15 (
-            interpolation = "constant"
-        )
-        float primvars:hair:bendComplianceTimesMass = 1e-4 (
-            interpolation = "constant"
-        )
-        float primvars:hair:dampingPerSecond = 0.4 (
-            interpolation = "constant"
         )
     }}
 }}
@@ -295,6 +269,33 @@ def capsules(cloth_points, shirt):
     return out
 
 
+def hair_settings(guide, collides_with):
+    return dict(
+        format="ashen-sample-hair", version=1, licence="CC0 1.0", units="metres, kilograms, seconds",
+        curves="/Hair/Ponytail",
+        replaces_node="StandIn_Ponytail",
+        pinned_points=PINNED,
+        shape_hold_per_s2=20,
+        shape_hold_tie_factor=15,
+        bend_compliance_times_mass_s2=1e-4,
+        damping_per_s=.4,
+        friction=.15,
+        collider_margin_m=.008,
+        collides_with=collides_with,
+        root_joint=["Head"]*len(guide),
+        guide_of_strand=[int(g) for g in guide])
+
+
+def text_of(value, depth=0):
+    """JSON with each list of plain values on one line."""
+    pad, inner = " "*depth, " "*(depth+1)
+    if isinstance(value, dict) and value:
+        return "{\n"+",\n".join(f"{inner}{json.dumps(k)}: {text_of(v, depth+1)}" for k, v in value.items())+f"\n{pad}}}"
+    if isinstance(value, list) and any(isinstance(v, (dict, list)) for v in value):
+        return "[\n"+",\n".join(inner+text_of(v, depth+1) for v in value)+f"\n{pad}]"
+    return json.dumps(value)
+
+
 def pack(text, binary):
     """The text motion file of ashen_shot.py as a binary .usd. Needs the usd-core package."""
     from pxr import Sdf
@@ -324,23 +325,21 @@ def main():
     meshes = [head, *eyes, hair, stand, body, clothes, shoes, cape]
     m.write(out/"figure.glb", meshes, m.animate())
 
-    curves = strands(cap["P"][cap["T"]])
+    *curves, guide = strands(cap["P"][cap["T"]])
     (out/"hair.usda").write_text(usda(*curves))
 
     pinned = ids[:2].ravel()
     P32 = np.asarray(P, "f4")
     colliders = capsules(P32.astype(float), clothes_of(clothes, "Shirt"))
+    touched = lambda who: [c["name"] for c in colliders if who in c["used_by"]]
+    collision = dict(
+        format="ashen-sample-collision", version=1, licence="CC0 1.0", units="metres",
+        rule="A tapered capsule has its own radius at each end and is given in the rest pose. It moves rigidly with its "
+             "joint: point(t) = jointWorld(t) * inverse(jointWorldAtRest) * point.",
+        shapes=[dict(name=c["name"], type="tapered_capsule", **{k: c[k] for k in ("joint", "a", "radius_a", "b", "radius_b")})
+                for c in colliders])
     cloth = dict(
-        format="ashen-sample-cloth", version=1,
-        note="A reader skips fields it does not know. A higher version may change the meaning of fields.",
-        licence="CC0 1.0",
-        units="metres, kilograms, seconds, newtons",
-        frame=dict(same_as="figure.glb", up="+Y", figure_faces="+Z"),
-        gravity=[0, -9.81, 0],
-        colliders=colliders,
-        collider_rule="A collider is a capsule with its own radius at each end, given in the rest pose. It moves rigidly with its joint: "
-                      "point(t) = jointWorld(t) * inverse(jointWorldAtRest) * point.",
-        hair_collider_margin_m=.008,
+        format="ashen-sample-cloth", version=2, licence="CC0 1.0", units="metres, kilograms, seconds, newtons",
         cloths=[dict(
             name="capelet",
             mesh_node="StandIn_Capelet",
@@ -352,13 +351,14 @@ def main():
                      "that reorders vertices matches rest_position instead.",
             material=dict(areal_density_kg_per_m2=.18, stretch_stiffness_n_per_m=1500, shear_stiffness_n_per_m=120,
                           bend_stiffness_n_m=2.5e-5, damping_per_s=1.2, friction=.35, thickness_m=THICKNESS),
-            collides_with=[c["name"] for c in colliders if "cloth" in c["used_by"]],
+            collides_with=touched("cloth"),
             self_collision=False)])
-    (out/"cloth.json").write_text(json.dumps(cloth, indent=1)+"\n")
-    print(json.dumps(dict(figure=(out/"figure.glb").stat().st_size, hair=(out/"hair.usda").stat().st_size,
-                          cloth=(out/"cloth.json").stat().st_size, capelet_vertices=len(P), capelet_triangles=len(T),
-                          stand_in_ponytail_triangles=len(tail[0]["T"]),
-                          colliders={c["name"]: (c["radius_a"], c["radius_b"]) for c in cloth["colliders"]})))
+    files = {"hair.json": hair_settings(guide, touched("hair")), "cloth.json": cloth, "collision.json": collision}
+    for name, value in files.items():
+        (out/name).write_text(text_of(value)+"\n")
+    print(json.dumps(dict({name: (out/name).stat().st_size for name in ("figure.glb", "hair.usda", *files)},
+                          capelet_vertices=len(P), capelet_triangles=len(T), stand_in_ponytail_triangles=len(tail[0]["T"]),
+                          collision_shapes={c["name"]: (c["radius_a"], c["radius_b"]) for c in colliders})))
 
 
 if __name__ == "__main__":

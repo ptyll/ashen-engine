@@ -1,200 +1,8 @@
 {
  "format": "ashen-sample-cloth",
- "version": 1,
- "note": "A reader skips fields it does not know. A higher version may change the meaning of fields.",
+ "version": 2,
  "licence": "CC0 1.0",
  "units": "metres, kilograms, seconds, newtons",
- "frame": {
-  "same_as": "figure.glb",
-  "up": "+Y",
-  "figure_faces": "+Z"
- },
- "gravity": [
-  0,
-  -9.81,
-  0
- ],
- "colliders": [
-  {
-   "name": "head",
-   "joint": "Head",
-   "a": [
-    0.0,
-    1.578,
-    -0.006
-   ],
-   "radius_a": 0.094,
-   "b": [
-    0.0,
-    1.578,
-    -0.006
-   ],
-   "radius_b": 0.094,
-   "used_by": [
-    "hair"
-   ]
-  },
-  {
-   "name": "neck",
-   "joint": "Neck",
-   "a": [
-    0.0,
-    1.405,
-    -0.015
-   ],
-   "radius_a": 0.048,
-   "b": [
-    0.0,
-    1.505,
-    -0.012
-   ],
-   "radius_b": 0.048,
-   "used_by": [
-    "hair",
-    "cloth"
-   ]
-  },
-  {
-   "name": "shoulders",
-   "joint": "Chest",
-   "a": [
-    -0.0788,
-    1.372,
-    -0.009
-   ],
-   "radius_a": 0.0669,
-   "b": [
-    0.0788,
-    1.372,
-    -0.009
-   ],
-   "radius_b": 0.0669,
-   "used_by": [
-    "hair",
-    "cloth"
-   ]
-  },
-  {
-   "name": "upper_chest",
-   "joint": "Chest",
-   "a": [
-    -0.0654,
-    1.335,
-    -0.0045
-   ],
-   "radius_a": 0.0979,
-   "b": [
-    0.0654,
-    1.335,
-    -0.0045
-   ],
-   "radius_b": 0.0979,
-   "used_by": [
-    "hair",
-    "cloth"
-   ]
-  },
-  {
-   "name": "chest",
-   "joint": "Chest",
-   "a": [
-    -0.0472,
-    1.29,
-    0.003
-   ],
-   "radius_a": 0.1078,
-   "b": [
-    0.0472,
-    1.29,
-    0.003
-   ],
-   "radius_b": 0.1078,
-   "used_by": [
-    "hair",
-    "cloth"
-   ]
-  },
-  {
-   "name": "ribs",
-   "joint": "Chest",
-   "a": [
-    -0.0409,
-    1.235,
-    0.006
-   ],
-   "radius_a": 0.1091,
-   "b": [
-    0.0409,
-    1.235,
-    0.006
-   ],
-   "radius_b": 0.1091,
-   "used_by": [
-    "hair",
-    "cloth"
-   ]
-  },
-  {
-   "name": "waist",
-   "joint": "Spine",
-   "a": [
-    -0.046,
-    1.175,
-    0.006
-   ],
-   "radius_a": 0.104,
-   "b": [
-    0.046,
-    1.175,
-    0.006
-   ],
-   "radius_b": 0.104,
-   "used_by": [
-    "hair",
-    "cloth"
-   ]
-  },
-  {
-   "name": "upper_arm_left",
-   "joint": "UpperArm_L",
-   "a": [
-    0.163,
-    1.352,
-    -0.012
-   ],
-   "radius_a": 0.0392,
-   "b": [
-    0.215,
-    1.12,
-    -0.015
-   ],
-   "radius_b": 0.0252,
-   "used_by": [
-    "cloth"
-   ]
-  },
-  {
-   "name": "upper_arm_right",
-   "joint": "UpperArm_R",
-   "a": [
-    -0.163,
-    1.352,
-    -0.012
-   ],
-   "radius_a": 0.0393,
-   "b": [
-    -0.215,
-    1.12,
-    -0.015
-   ],
-   "radius_b": 0.0253,
-   "used_by": [
-    "cloth"
-   ]
-  }
- ],
- "collider_rule": "A collider is a capsule with its own radius at each end, given in the rest pose. It moves rigidly with its joint: point(t) = jointWorld(t) * inverse(jointWorldAtRest) * point.",
- "hair_collider_margin_m": 0.008,
  "cloths": [
   {
    "name": "capelet",
@@ -210,661 +18,397 @@
    "pins": [
     {
      "vertex": 0,
-     "rest_position": [
-      -0.020034,
-      1.446,
-      0.037587
-     ],
+     "rest_position": [-0.020034, 1.446, 0.037587],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 1,
-     "rest_position": [
-      -0.029711,
-      1.446,
-      0.035779
-     ],
+     "rest_position": [-0.029711, 1.446, 0.035779],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 2,
-     "rest_position": [
-      -0.039902,
-      1.446,
-      0.032707
-     ],
+     "rest_position": [-0.039902, 1.446, 0.032707],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 3,
-     "rest_position": [
-      -0.05069,
-      1.446,
-      0.02814
-     ],
+     "rest_position": [-0.05069, 1.446, 0.02814],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 4,
-     "rest_position": [
-      -0.061588,
-      1.446,
-      0.02144
-     ],
+     "rest_position": [-0.061588, 1.446, 0.02144],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 5,
-     "rest_position": [
-      -0.071796,
-      1.446,
-      0.012197
-     ],
+     "rest_position": [-0.071796, 1.446, 0.012197],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 6,
-     "rest_position": [
-      -0.077175,
-      1.446,
-      -0.000122
-     ],
+     "rest_position": [-0.077175, 1.446, -0.000122],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 7,
-     "rest_position": [
-      -0.080411,
-      1.446,
-      -0.013579
-     ],
+     "rest_position": [-0.080411, 1.446, -0.013579],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 8,
-     "rest_position": [
-      -0.079399,
-      1.446,
-      -0.027434
-     ],
+     "rest_position": [-0.079399, 1.446, -0.027434],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 9,
-     "rest_position": [
-      -0.075576,
-      1.446,
-      -0.040822
-     ],
+     "rest_position": [-0.075576, 1.446, -0.040822],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 10,
-     "rest_position": [
-      -0.068782,
-      1.446,
-      -0.052921
-     ],
+     "rest_position": [-0.068782, 1.446, -0.052921],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 11,
-     "rest_position": [
-      -0.059604,
-      1.446,
-      -0.063132
-     ],
+     "rest_position": [-0.059604, 1.446, -0.063132],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 12,
-     "rest_position": [
-      -0.048688,
-      1.446,
-      -0.071063
-     ],
+     "rest_position": [-0.048688, 1.446, -0.071063],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 13,
-     "rest_position": [
-      -0.036616,
-      1.446,
-      -0.07639
-     ],
+     "rest_position": [-0.036616, 1.446, -0.07639],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 14,
-     "rest_position": [
-      -0.024309,
-      1.446,
-      -0.079706
-     ],
+     "rest_position": [-0.024309, 1.446, -0.079706],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 15,
-     "rest_position": [
-      -0.012081,
-      1.446,
-      -0.081398
-     ],
+     "rest_position": [-0.012081, 1.446, -0.081398],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 16,
-     "rest_position": [
-      0.0,
-      1.446,
-      -0.081803
-     ],
+     "rest_position": [0.0, 1.446, -0.081803],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 17,
-     "rest_position": [
-      0.012022,
-      1.446,
-      -0.081059
-     ],
+     "rest_position": [0.012022, 1.446, -0.081059],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 18,
-     "rest_position": [
-      0.024079,
-      1.446,
-      -0.079065
-     ],
+     "rest_position": [0.024079, 1.446, -0.079065],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 19,
-     "rest_position": [
-      0.036143,
-      1.446,
-      -0.075559
-     ],
+     "rest_position": [0.036143, 1.446, -0.075559],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 20,
-     "rest_position": [
-      0.048008,
-      1.446,
-      -0.070239
-     ],
+     "rest_position": [0.048008, 1.446, -0.070239],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 21,
-     "rest_position": [
-      0.059275,
-      1.446,
-      -0.06285
-     ],
+     "rest_position": [0.059275, 1.446, -0.06285],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 22,
-     "rest_position": [
-      0.068438,
-      1.446,
-      -0.052716
-     ],
+     "rest_position": [0.068438, 1.446, -0.052716],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 23,
-     "rest_position": [
-      0.074949,
-      1.446,
-      -0.040583
-     ],
+     "rest_position": [0.074949, 1.446, -0.040583],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 24,
-     "rest_position": [
-      0.079282,
-      1.446,
-      -0.027411
-     ],
+     "rest_position": [0.079282, 1.446, -0.027411],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 25,
-     "rest_position": [
-      0.080335,
-      1.446,
-      -0.013578
-     ],
+     "rest_position": [0.080335, 1.446, -0.013578],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 26,
-     "rest_position": [
-      0.076481,
-      1.446,
-      -0.000228
-     ],
+     "rest_position": [0.076481, 1.446, -0.000228],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 27,
-     "rest_position": [
-      0.070513,
-      1.446,
-      0.011764
-     ],
+     "rest_position": [0.070513, 1.446, 0.011764],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 28,
-     "rest_position": [
-      0.060997,
-      1.446,
-      0.021118
-     ],
+     "rest_position": [0.060997, 1.446, 0.021118],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 29,
-     "rest_position": [
-      0.050543,
-      1.446,
-      0.028024
-     ],
+     "rest_position": [0.050543, 1.446, 0.028024],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 30,
-     "rest_position": [
-      0.039903,
-      1.446,
-      0.032708
-     ],
+     "rest_position": [0.039903, 1.446, 0.032708],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 31,
-     "rest_position": [
-      0.029722,
-      1.446,
-      0.035796
-     ],
+     "rest_position": [0.029722, 1.446, 0.035796],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 32,
-     "rest_position": [
-      0.02004,
-      1.446,
-      0.037602
-     ],
+     "rest_position": [0.02004, 1.446, 0.037602],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 33,
-     "rest_position": [
-      -0.025593,
-      1.430792,
-      0.051346
-     ],
+     "rest_position": [-0.025593, 1.430792, 0.051346],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 34,
-     "rest_position": [
-      -0.038412,
-      1.432582,
-      0.049772
-     ],
+     "rest_position": [-0.038412, 1.432582, 0.049772],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 35,
-     "rest_position": [
-      -0.051636,
-      1.434123,
-      0.045853
-     ],
+     "rest_position": [-0.051636, 1.434123, 0.045853],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 36,
-     "rest_position": [
-      -0.065152,
-      1.435453,
-      0.039592
-     ],
+     "rest_position": [-0.065152, 1.435453, 0.039592],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 37,
-     "rest_position": [
-      -0.078371,
-      1.43668,
-      0.030552
-     ],
+     "rest_position": [-0.078371, 1.43668, 0.030552],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 38,
-     "rest_position": [
-      -0.090361,
-      1.437769,
-      0.018454
-     ],
+     "rest_position": [-0.090361, 1.437769, 0.018454],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 39,
-     "rest_position": [
-      -0.096767,
-      1.438344,
-      0.002894
-     ],
+     "rest_position": [-0.096767, 1.438344, 0.002894],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 40,
-     "rest_position": [
-      -0.100039,
-      1.437867,
-      -0.013965
-     ],
+     "rest_position": [-0.100039, 1.437867, -0.013965],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 41,
-     "rest_position": [
-      -0.098635,
-      1.43778,
-      -0.031173
-     ],
+     "rest_position": [-0.098635, 1.43778, -0.031173],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 42,
-     "rest_position": [
-      -0.093742,
-      1.437422,
-      -0.04775
-     ],
+     "rest_position": [-0.093742, 1.437422, -0.04775],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 43,
-     "rest_position": [
-      -0.084969,
-      1.436163,
-      -0.062551
-     ],
+     "rest_position": [-0.084969, 1.436163, -0.062551],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 44,
-     "rest_position": [
-      -0.073058,
-      1.434286,
-      -0.074674
-     ],
+     "rest_position": [-0.073058, 1.434286, -0.074674],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 45,
-     "rest_position": [
-      -0.058959,
-      1.432199,
-      -0.083523
-     ],
+     "rest_position": [-0.058959, 1.432199, -0.083523],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 46,
-     "rest_position": [
-      -0.043758,
-      1.430446,
-      -0.08895
-     ],
+     "rest_position": [-0.043758, 1.430446, -0.08895],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 47,
-     "rest_position": [
-      -0.028641,
-      1.429096,
-      -0.091773
-     ],
+     "rest_position": [-0.028641, 1.429096, -0.091773],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 48,
-     "rest_position": [
-      -0.014089,
-      1.428315,
-      -0.092935
-     ],
+     "rest_position": [-0.014089, 1.428315, -0.092935],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 49,
-     "rest_position": [
-      0.0,
-      1.428084,
-      -0.093158
-     ],
+     "rest_position": [0.0, 1.428084, -0.093158],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 50,
-     "rest_position": [
-      0.014049,
-      1.428388,
-      -0.092707
-     ],
+     "rest_position": [0.014049, 1.428388, -0.092707],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 51,
-     "rest_position": [
-      0.028484,
-      1.429262,
-      -0.091334
-     ],
+     "rest_position": [0.028484, 1.429262, -0.091334],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 52,
-     "rest_position": [
-      0.043428,
-      1.430724,
-      -0.088369
-     ],
+     "rest_position": [0.043428, 1.430724, -0.088369],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 53,
-     "rest_position": [
-      0.058466,
-      1.432561,
-      -0.082926
-     ],
+     "rest_position": [0.058466, 1.432561, -0.082926],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 54,
-     "rest_position": [
-      0.072805,
-      1.434443,
-      -0.074457
-     ],
+     "rest_position": [0.072805, 1.434443, -0.074457],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 55,
-     "rest_position": [
-      0.084718,
-      1.436377,
-      -0.062402
-     ],
+     "rest_position": [0.084718, 1.436377, -0.062402],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 56,
-     "rest_position": [
-      0.093202,
-      1.437639,
-      -0.047544
-     ],
+     "rest_position": [0.093202, 1.437639, -0.047544],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 57,
-     "rest_position": [
-      0.098548,
-      1.437855,
-      -0.031156
-     ],
+     "rest_position": [0.098548, 1.437855, -0.031156],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 58,
-     "rest_position": [
-      0.099974,
-      1.437893,
-      -0.013963
-     ],
+     "rest_position": [0.099974, 1.437893, -0.013963],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 59,
-     "rest_position": [
-      0.096131,
-      1.438499,
-      0.002796
-     ],
+     "rest_position": [0.096131, 1.438499, 0.002796],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 60,
-     "rest_position": [
-      0.089198,
-      1.438077,
-      0.018062
-     ],
+     "rest_position": [0.089198, 1.438077, 0.018062],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 61,
-     "rest_position": [
-      0.07794,
-      1.437064,
-      0.030318
-     ],
+     "rest_position": [0.07794, 1.437064, 0.030318],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 62,
-     "rest_position": [
-      0.065141,
-      1.435764,
-      0.039584
-     ],
+     "rest_position": [0.065141, 1.435764, 0.039584],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 63,
-     "rest_position": [
-      0.05175,
-      1.434382,
-      0.045981
-     ],
+     "rest_position": [0.05175, 1.434382, 0.045981],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 64,
-     "rest_position": [
-      0.038514,
-      1.432797,
-      0.049936
-     ],
+     "rest_position": [0.038514, 1.432797, 0.049936],
      "joint": "Chest",
      "weight": 1.0
     },
     {
      "vertex": 65,
-     "rest_position": [
-      0.025658,
-      1.430946,
-      0.051506
-     ],
+     "rest_position": [0.025658, 1.430946, 0.051506],
      "joint": "Chest",
      "weight": 1.0
     }
@@ -879,16 +423,7 @@
     "friction": 0.35,
     "thickness_m": 0.002
    },
-   "collides_with": [
-    "neck",
-    "shoulders",
-    "upper_chest",
-    "chest",
-    "ribs",
-    "waist",
-    "upper_arm_left",
-    "upper_arm_right"
-   ],
+   "collides_with": ["neck", "shoulders", "upper_chest", "chest", "ribs", "waist", "upper_arm_left", "upper_arm_right"],
    "self_collision": false
   }
  ]

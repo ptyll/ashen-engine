@@ -1,0 +1,90 @@
+{
+ "format": "ashen-sample-collision",
+ "version": 1,
+ "licence": "CC0 1.0",
+ "units": "metres",
+ "rule": "A tapered capsule has its own radius at each end and is given in the rest pose. It moves rigidly with its joint: point(t) = jointWorld(t) * inverse(jointWorldAtRest) * point.",
+ "shapes": [
+  {
+   "name": "head",
+   "type": "tapered_capsule",
+   "joint": "Head",
+   "a": [0.0, 1.578, -0.006],
+   "radius_a": 0.094,
+   "b": [0.0, 1.578, -0.006],
+   "radius_b": 0.094
+  },
+  {
+   "name": "neck",
+   "type": "tapered_capsule",
+   "joint": "Neck",
+   "a": [0.0, 1.405, -0.015],
+   "radius_a": 0.048,
+   "b": [0.0, 1.505, -0.012],
+   "radius_b": 0.048
+  },
+  {
+   "name": "shoulders",
+   "type": "tapered_capsule",
+   "joint": "Chest",
+   "a": [-0.0788, 1.372, -0.009],
+   "radius_a": 0.0669,
+   "b": [0.0788, 1.372, -0.009],
+   "radius_b": 0.0669
+  },
+  {
+   "name": "upper_chest",
+   "type": "tapered_capsule",
+   "joint": "Chest",
+   "a": [-0.0654, 1.335, -0.0045],
+   "radius_a": 0.0979,
+   "b": [0.0654, 1.335, -0.0045],
+   "radius_b": 0.0979
+  },
+  {
+   "name": "chest",
+   "type": "tapered_capsule",
+   "joint": "Chest",
+   "a": [-0.0472, 1.29, 0.003],
+   "radius_a": 0.1078,
+   "b": [0.0472, 1.29, 0.003],
+   "radius_b": 0.1078
+  },
+  {
+   "name": "ribs",
+   "type": "tapered_capsule",
+   "joint": "Chest",
+   "a": [-0.0409, 1.235, 0.006],
+   "radius_a": 0.1091,
+   "b": [0.0409, 1.235, 0.006],
+   "radius_b": 0.1091
+  },
+  {
+   "name": "waist",
+   "type": "tapered_capsule",
+   "joint": "Spine",
+   "a": [-0.046, 1.175, 0.006],
+   "radius_a": 0.104,
+   "b": [0.046, 1.175, 0.006],
+   "radius_b": 0.104
+  },
+  {
+   "name": "upper_arm_left",
+   "type": "tapered_capsule",
+   "joint": "UpperArm_L",
+   "a": [0.163, 1.352, -0.012],
+   "radius_a": 0.0392,
+   "b": [0.215, 1.12, -0.015],
+   "radius_b": 0.0252
+  },
+  {
+   "name": "upper_arm_right",
+   "type": "tapered_capsule",
+   "joint": "UpperArm_R",
+   "a": [-0.163, 1.352, -0.012],
+   "radius_a": 0.0393,
+   "b": [-0.215, 1.12, -0.015],
+   "radius_b": 0.0253
+  }
+ ]
+}
