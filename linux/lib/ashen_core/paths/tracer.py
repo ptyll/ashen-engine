@@ -167,7 +167,7 @@ class Tracer:
             encoder.copy_buffer(back, 0, bindings[name], 0, width * height * each)
         transport.submit(encoder.finish())
         self.device.wait_for_idle()
-        return [back.to_numpy()[:width * height * each].copy() for back, (_, each) in zip(self.back, outputs)]
+        return [back.to_numpy()[:width * height * each] for back, (_, each) in zip(self.back, outputs)]    # copies already
 
     def close(self):
         """Let go of what lies on the card now; the tracer itself may live on until it is collected."""
