@@ -27,6 +27,8 @@ LAYERS = 4
 PACK_UNITS, PACK_BINDING = (11, 12, 13), 12
 # Where core.glsl reads what each dot sees of the sun. No other picture of a surface is bound there.
 SHADE_UNIT = 28
+# Where compose.frag reads what rough faces mirror of all around. Nothing else is bound there.
+GLOSS_UNIT = 34
 # The shade of the clouds is asked where the camera looks, no farther than this in metres. It may aim at the horizon.
 AIM = 100.0
 PACK = """#version 430
@@ -329,6 +331,7 @@ class Along:
         self.sampler = None         # reads the pictures as they are while they are packed
         self.pixels = self.packer = None    # the buffer of OpenGL the picture is packed in for that, and what packs it
         self.picture = None         # of the share of the sun each dot sees
+        self.gloss = None           # of what rough faces mirror of all around
         self.now = None             # the scene of the pose that is loaded next, and its eye
         self.eye = np.zeros(3)
         self.figures = None         # paths on figures (figures.py), once a pose has one
@@ -484,8 +487,9 @@ class Along:
         self.picture.use(SHADE_UNIT)
 
     def draw(self, main, i, total):
-        """Write the occlusion, bounce and reflection textures of one subframe."""
-        from ..renderer import AT
+        """Write the occlusion, bounce and reflection textures of one subframe, and hand compose.frag what rough
+        faces mirror."""
+        from ..renderer import AT, _set
         r = self.renderer
         self._ready()
         self._hand_over()
@@ -495,7 +499,15 @@ class Along:
             lamps[:, :2, :3] = main[AT.ends:AT.ends + 2 * count, :3].reshape(-1, 2, 3)
             lamps = lamps[lamps[:, 2, :3].any(axis=1)]
         self.tracer.lamps(lamps.reshape(-1, 16))
-        around, seen = self.tracer.walk(self.hand, self._values(main, i, total))
+        around, seen, gloss = self.tracer.walk(self.hand, self._values(main, i, total))
         r.occlusion.write((np.clip(around[..., 3].astype("f4"), 0, 1) * 255 + .5).astype("u1").tobytes())
         r.bounce.write(around.tobytes())
         r.reflections.write(seen.tobytes())
+        if gloss is not None:
+            if self.gloss is None:
+                self.gloss = r._keep(r.ctx.texture(r._size, 4, dtype="f2"))
+                self.gloss.filter = gl.NEAREST, gl.NEAREST
+            self.gloss.write(gloss.tobytes())
+            self.gloss.use(GLOSS_UNIT)
+            _set(r.programs["compose"], "glossMap", GLOSS_UNIT)
+            _set(r.programs["compose"], "glossed", 1)

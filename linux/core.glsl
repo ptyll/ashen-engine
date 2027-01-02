@@ -3727,6 +3727,8 @@ uniform sampler2D reflectionMap;
 uniform sampler2D bounceMap;
 uniform sampler2D hookMap;
 uniform sampler2D leanMap;
+uniform sampler2D glossMap;     // of a picture that rays light: what rough faces mirror of all around
+uniform int glossed;
 
 
 // The area light in a mirror, wider and dimmer the rougher it is.
@@ -3742,13 +3744,14 @@ vec3 coreDisc(vec3 p, vec3 r, float rough) {
 // A small depth- and normal-aware blur keeps the noisy terms on their own surfaces.
 // Occlusion, bounce and reflections share the same 5x5 footprint. A clear mirror hardly blurs.
 void coreSmooth(ivec2 g, float depth, vec3 n, bool indirect, float rough,
-                out float open, out vec3 bounce, out vec4 seen) {
+                out float open, out vec3 bounce, out vec4 seen, out vec3 sheen) {
     open = 1.0;
     bounce = vec3(0.0);
     seen = vec4(0.0);
+    sheen = vec3(0.0);
     ivec2 limit = textureSize(depthMap, 0) - 1;
     bool glossy = rough <= .75;
-    float occlusion = 0.0, weight = 0.0, shared = 0.0, sharp = 3.0 * (1.0 - smoothstep(0.0, .12, rough));
+    float occlusion = 0.0, weight = 0.0, shared = 0.0, sheened = 0.0, sharp = 3.0 * (1.0 - smoothstep(0.0, .12, rough));
     float here = length(view.eyeAndPlane.xyz - coreWorldAt((vec2(g) + .5) / vec2(limit + 1), depth));
     float depthWidth = .02 * here + .02 * min(1.0, .25 * here);
     for (int j = -2; j <= 2; ++j) {
@@ -3762,6 +3765,11 @@ void coreSmooth(ivec2 g, float depth, vec3 n, bool indirect, float rough,
             occlusion += texelFetch(occlusionMap, q, 0).r * w;
             if (indirect) bounce += texelFetch(bounceMap, q, 0).rgb * w;
             weight += w;
+            if (glossed > 0) {
+                float near = w * exp(-sharp * float(i * i + j * j));
+                sheen += texelFetch(glossMap, q, 0).rgb * near;
+                sheened += near;
+            }
             if (glossy) {
                 w *= exp(-sharp * float(i * i + j * j));
                 seen += texelFetch(reflectionMap, q, 0) * w;
@@ -3772,6 +3780,7 @@ void coreSmooth(ivec2 g, float depth, vec3 n, bool indirect, float rough,
     open = weight > 0.0 ? occlusion / weight : texelFetch(occlusionMap, g, 0).r;
     if (indirect) bounce = weight > 0.0 ? bounce / weight : texelFetch(bounceMap, g, 0).rgb;
     if (glossy) seen = shared > 0.0 ? seen / shared : texelFetch(reflectionMap, g, 0);
+    if (glossed > 0) sheen = sheened > 0.0 ? sheen / sheened : texelFetch(glossMap, g, 0).rgb;
 }
 
 void main() {
@@ -3795,13 +3804,14 @@ void main() {
 #endif
     float metal = material.a, rough = normal.w;
     float open;
-    vec3 bounce;
+    vec3 bounce, sheen;
     vec4 seen;
     bool indirect = view.finish.w >= 2.0; // 1 reflections, 2 reflections and bounce light
-    coreSmooth(g, depth, n, indirect, rough, open, bounce, seen);
+    coreSmooth(g, depth, n, indirect, rough, open, bounce, seen, sheen);
     vec3 color = drawn.rgb + ambient.rgb * open;
     // Replace the constant ambient fill with collected light and a small sky floor.
     if (indirect) color += (base * (1.0 - metal) * bounce - .82 * ambient.rgb) * open;
+    color += sheen * open;
     // Where a ray hits nothing on screen it meets the sky around the scene, or the ground.
     vec3 r = reflect(-v, n), sky = coreSkyReflection(r, rough);
     float level = .04 + .9 * rough * rough, cosine = abs(dot(n, v));

@@ -3438,6 +3438,7 @@ class Renderer:
             if rays and name in ("ao", "ssr", "gi"):
                 continue
             if name == "compose":
+                _set(self.programs["compose"], "glossed", 0)
                 if rays:
                     self._along.draw(*rays)
                 for unit_, t in ((11, self.occlusion), (12, self.reflections), (13, self.bounce or self.dummy),

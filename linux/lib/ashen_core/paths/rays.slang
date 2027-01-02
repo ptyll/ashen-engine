@@ -58,11 +58,36 @@ StructuredBuffer<float4> drawn;       // four layers of the picture, rows from t
                                       // depth; normal and roughness; colour and metalness; sky light and mirror
 RWStructuredBuffer<uint2> around;     // half floats: bounced light, and how much is open
 RWStructuredBuffer<uint2> seen;       // half floats: what a mirror meets, and for what share of rays
+RWStructuredBuffer<uint2> gloss;      // half floats: what the rough face of a surface mirrors of all around
 RWStructuredBuffer<float> shade;      // the share of the sun, or of the round lamp, that a dot sees
 
 // How many surfaces light from all around is followed over. From the third on, a ray that carries little goes on
 // by chance, and carries the more for it.
 static const uint BOUNCES = 8u;
+
+// What a surface that is no mirror throws back off its face, seen head on, as the paths of the Mac have it.
+static const float FACE = 0.04;
+
+// As in paths.slang (KEEPS, shaded and grain of Paths.metal).
+static const float2 KEEPS[64] = {
+    {.0025,.9621},{.0980,.9020},{.3467,.6533},{.6375,.3625},{.8615,.1385},{.9718,.0282},{.9987,.0013},{1.,0.},
+    {.2578,.7381},{.2163,.6756},{.3725,.5919},{.6419,.3508},{.8603,.1375},{.9705,.0286},{.9981,.0014},{1.,0.},
+    {.5538,.4451},{.5276,.4214},{.5283,.3580},{.6620,.2543},{.8397,.1197},{.9505,.0297},{.9866,.0022},{.9924,0.},
+    {.7451,.2540},{.7269,.2396},{.7029,.1997},{.7213,.1422},{.7981,.0774},{.8844,.0253},{.9354,.0031},{.9564,0.},
+    {.8511,.1479},{.8275,.1373},{.7896,.1110},{.7627,.0768},{.7623,.0427},{.7881,.0164},{.8234,.0030},{.8547,0.},
+    {.9064,.0921},{.8710,.0834},{.8113,.0644},{.7539,.0426},{.7091,.0232},{.6817,.0093},{.6721,.0021},{.6777,0.},
+    {.9348,.0629},{.8840,.0549},{.7966,.0400},{.7081,.0248},{.6293,.0129},{.5639,.0051},{.5128,.0013},{.4758,0.},
+    {.9496,.0473},{.8808,.0393},{.7626,.0265},{.6425,.0153},{.5349,.0074},{.4435,.0028},{.3681,.0007},{.3068,0.}};
+
+float2 keeps(float rough, float nv) {
+    const float2 at = 7.0 * float2(saturate(rough), sqrt(saturate(nv)));
+    const int2 k = min(int2(at), int2(6));
+    const float2 f = at - float2(k);
+    const int i = 8 * k.x + k.y;
+    return lerp(lerp(KEEPS[i], KEEPS[i + 1], f.y), lerp(KEEPS[i + 8], KEEPS[i + 9], f.y), f.x);
+}
+
+float shaded(float c, float a) { return 0.5 * sqrt(1.0 + a * a * (1.0 / max(c * c, 1e-8) - 1.0)) - 0.5; }
 
 // Masks of the two halves of the scene. Every ray meets both, a shadow ray only what casts.
 static const uint CASTS = 1u;
@@ -194,9 +219,12 @@ float3 shotAround(float3 n) {
     return lerp(shotSky(float3(1.0, 0.0, 0.0)), shotSky(float3(0.77, 0.0, 0.64)), 0.5 + 0.5 * n.z);
 }
 
-// A ray that meets nothing has the sky of the shot, or else leaves the dot what it was drawn with.
-void missed(float3 dir, inout float3 sum, inout float sky) {
-    sum += u.openSky * shotSky(dir);
+// A ray that meets nothing has the sky of the shot, or else leaves the dot what it was drawn with. `share` says how
+// much of it counts for the body of the dot and how much for its face.
+void missed(float3 dir, float2 share, inout float3 sum, inout float3 shine, inout float sky) {
+    const float3 light = u.openSky * shotSky(dir);
+    sum += share.x * light;
+    shine += share.y * light;
     sky += 1.0 - u.openSky;
 }
 
@@ -275,6 +303,16 @@ void brush(float3 n, out float3 x, out float3 y) {
     y = cross(n, x);
 }
 
+// One of the grains of a rough mirror that `v` sees.
+float3 grain(float3 n, float3 v, float a, float2 two) {
+    float3 x, y;
+    brush(n, x, y);
+    const float3 w = normalize(float3(a * dot(v, x), a * dot(v, y), max(dot(v, n), 1e-4)));
+    const float z = (1.0 - two.y) * (1.0 + w.z) - w.z, r = sqrt(saturate(1.0 - z * z)), t = 2.0 * PI * two.x;
+    const float3 h = float3(r * cos(t), r * sin(t), z) + w;
+    return normalize(a * h.x * x + a * h.y * y + max(1e-6, h.z) * n);
+}
+
 // A way over a surface, the more often the nearer to straight out of it.
 float3 over(float3 n, float2 two) {
     float3 x, y;
@@ -296,6 +334,7 @@ void walk(uint3 spot : SV_DispatchThreadID) {
     const uint at = pixel.y * u.width + pixel.x;
     around[at] = halves(float4(0.0, 0.0, 0.0, 1.0));
     seen[at] = halves(float4(0.0));
+    gloss[at] = halves(float4(0.0));
     const float depth = layer(at, 0).w;
     const float4 normal = layer(at, 1);
     if (depth >= 1.0 || normal.w < 0.0) return;
@@ -308,15 +347,42 @@ void walk(uint3 spot : SV_DispatchThreadID) {
     brush(n, x, y);
     // Light from all around. The rays themselves find what closes the sky, so nothing is darkened for it a second
     // time, as ambient occlusion beside them would.
-    float3 sum = float3(0.0);
+    float3 sum = float3(0.0), shine = float3(0.0);
     float sky = 0.0;
+    // Under the sky of the shot a surface also mirrors all around on its face, faintly and the more the more slanting it
+    // is seen, as on the Mac (sends of Paths.metal), and its body loses what the face throws back. The paths to all
+    // around carry it: over a smooth surface some of them leave along its mirror, and each counts for its share of both.
+    const float4 material = layer(at, 2);
+    const bool shines = u.openSky > 0.0;
+    const float faceRough = saturate(normal.w), faceWide = max(faceRough * faceRough, 0.002), nv = max(dot(n, v), 1e-3);
+    const float2 kept_ = keeps(faceRough, nv);
+    const float more = 1.0 + FACE * (1.0 / max(0.05, kept_.x + kept_.y) - 1.0);
+    const float lost = shines ? min((FACE * kept_.x + kept_.y) * more, 1.0) : 0.0;
+    const float along = shines ? 0.5 * (1.0 - smoothstep(0.35, 0.75, faceRough)) : 0.0;
     for (uint i = 0u; i < u.rays; ++i) {
-        const float2 two = scattered(at, u.first + i, 1u), other = scattered(at, u.first + i, 2u);
-        const float3 d = over(n, two);
+        // The rays along the mirror come in turn with the others, as many as their share, and each kind counts its
+        // own way through the dice. Drawn by chance, their number would differ from dot to dot and leave grain.
+        const uint ray = u.first + i;
+        const uint gone = uint(floor(float(ray) * along));
+        const bool glints = floor(float(ray + 1u) * along) > float(gone);
+        const float2 two = scattered(at, glints ? gone : ray - gone, 1u), other = scattered(at, ray, 2u);
+        const float3 d = glints ? reflect(-v, grain(n, v, faceWide, two)) : over(n, two);
+        float2 share = float2(1.0, 0.0);
+        if (shines) {
+            const float cosine = dot(n, d);
+            if (!(cosine > 0.0)) continue;
+            const float3 h = normalize(v + d);
+            const float nh = saturate(dot(n, h)), q = nh * nh * (faceWide * faceWide - 1.0) + 1.0;
+            const float grains = faceWide * faceWide / (PI * q * q), own = shaded(nv, faceWide);
+            const float chance = (1.0 - along) * cosine / PI + along * grains / (4.0 * nv * (1.0 + own));
+            const float mirrors = FACE + (1.0 - FACE) * pow(1.0 - saturate(dot(v, h)), 5.0);
+            share = float2(cosine / PI, mirrors * more * grains / (4.0 * nv * (1.0 + own + shaded(cosine, faceWide)))) /
+                    max(chance, 1e-9);
+        }
         Met met = meet(atop(p + n * off), d, 1e4);
-        if (!met.found) { missed(d, sum, sky); continue; }
+        if (!met.found) { missed(d, share, sum, shine, sky); continue; }
         Found found = brought(atop(p + n * off), d, met, other.y);
-        if (found.metal < 0.0) { missed(d, sum, sky); continue; }
+        if (found.metal < 0.0) { missed(d, share, sum, shine, sky); continue; }
         // Metal sends light one way, so little of it comes from there.
         float3 got = float3(0.0), part = float3(1.0 - 0.82 * found.metal);
         for (uint deep = 1u;; ++deep) {
@@ -340,7 +406,9 @@ void walk(uint3 spot : SV_DispatchThreadID) {
             }
         }
         // A single bright dot would stay as grain.
-        sum += got * min(1.0, 6.0 / max(max(got.r, max(got.g, got.b)), 1e-4));
+        got *= min(1.0, 6.0 / max(max(got.r, max(got.g, got.b)), 1e-4));
+        sum += share.x * got;
+        shine += share.y * got;
     }
     // Under a sky of a place or panels, where a ray finds no surface the dot keeps the sky light it was drawn with, so
     // that in the open the picture is that of the raster. compose.frag takes 0.82 of that light away and puts the colour times this in its place.
@@ -351,7 +419,9 @@ void walk(uint3 spot : SV_DispatchThreadID) {
     const float3 kept = layer(at, 3).rgb * (0.82 * (sky / float(max(u.rays, 1u))) - 0.18 * u.openSky) / takes;
     // compose.frag multiplies by the colour. No surface throws back more light than reaches it, though the paint of a
     // town under snow says so: there its colour goes above one.
-    around[at] = halves(float4(sum / float(max(u.rays, 1u)) / max(takes, float3(1.0)) + kept, 1.0));
+    around[at] = halves(float4(sum * (1.0 - lost) / float(max(u.rays, 1u)) / max(takes, float3(1.0)) + kept, 1.0));
+    // compose.frag adds it as it is: the face gives the light its own colour, whatever the body's.
+    gloss[at] = halves(float4(shine * (1.0 - saturate(material.a)) / float(max(u.rays, 1u)), 1.0));
 
     // What a mirror meets, for the surfaces that compose.frag asks it for.
     const float rough = normal.w;

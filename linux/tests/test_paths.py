@@ -1251,44 +1251,53 @@ class InTheEngine(Traced):
     def test_a_floor_under_a_sun_takes_the_sky_of_the_shot(self):
         """With a sun the floor kept the grey fill it was drawn with wherever a ray met nothing, paler and greyer
         than the Mac, which adds the sky of the shot to what the sun gives."""
-        horizon, zenith = np.array((.55, .6, .7)), np.array((.2, .33, .6))
-        height = np.sqrt((np.arange(2000) + .5) / 2000)[:, None]
-        sky = ((horizon + (zenith - horizon) * height ** .58) ** 2.2).mean(0)
-        albedo = (np.array((0x8a, 0x84, 0x7a)) / 255) ** 2.2
-        def floor(power, ambient):
-            made = stage(((0, -3, 1.6), (0, 0, 0), 38), power=power, ambient=ambient, horizon=tuple(horizon),
-                         zenith=tuple(zenith))
+        # Measured on a Mac. A rough floor also mirrors the sky there, faintly, which rays once left out.
+        for power, ambient, mac in ((0, 1.4, (72, 95, 139)), (0, .5, (45, 59, 87)), (.5, 1.4, (112, 121, 153)),
+                                    (1, 1.4, (139, 141, 163)), (2, 1.4, (176, 171, 179))):
+            made = stage(((0, -3, 1.6), (0, 0, 0), 38), power=power, ambient=ambient)
             made.add("box", "#8a847a", (0, 0, -.05), (8, 8, .1), roughness=.8)
             image, _, _ = rendered(made, 64)
-            return np.median(image[80:120, 60:130].reshape(-1, 3), 0)
-        for power in (.5, 1):
-            sun = (floor(power, 0) / 255) ** 2.2         # what the sun alone gives: at no ambient the sky lights nothing
-            mac = 255 * (sun + albedo * sky * 1.4 / .39) ** (1 / 2.2)
-            shown = floor(power, 1.4)
-            print(f"\n  a floor under a sun of {power}: {shown}, the sun and the Mac's sky {mac.round()}", flush=True)
-            with self.subTest(power=power):
-                self.assertLess(float(np.abs(shown - mac).max()), 6)
+            shown = np.median(image[80:120, 60:130].reshape(-1, 3), 0)
+            print(f"\n  a floor under a sun of {power} at ambient {ambient}: {shown}, on a Mac {list(mac)}", flush=True)
+            with self.subTest(power=power, ambient=ambient):
+                self.assertLessEqual(float(np.abs(shown - mac).max()), 3)
 
     def test_a_floor_under_a_roof_takes_the_sky_only_by_way_of_the_paths(self):
         # What a ray met was lit as if it stood in the open, so a floor under a roof took the sky from all it saw: in a
-        # room open at one side 157/153/146 where many paths over the same boxes give 84/85/87, and under a table
-        # 138/128/130 where they give 111/117/127.
+        # room open at one side 157/153/146, where a Mac gives 88/90/93, and under a table 138/128/130 where it gives
+        # 121/129/144. Much of the latter is the bright horizon behind the table, which the rough floor mirrors faintly.
         bright = dict(ambient=1.4, horizon=(.9, .9, .9), zenith=(.5, .65, .9))
         room = (((0, 0, 2.6), (4.4, 4.4, .2), "#c8c4bc"), ((2.1, 0, 0), (.2, 4.4, 2.6), "#c8c4bc"),
                 ((-2.1, 0, 0), (.2, 4.4, 2.6), "#c8c4bc"), ((0, 2.1, 0), (4, .2, 2.6), "#c8c4bc"))
         table = (((0, 0, .72), (1.8, 1.4, .06), "#8a6238"),
                  *(((x, y, 0), (.08, .08, .72), "#8a6238") for x in (-.8, .8) for y in (-.6, .6)))
-        for name, boxes, eye, spot, paths_give in (("roof", room, (0, -6.5, 1.7), (0, .3, 0), (84, 85, 87)),
-                                                   ("table", table, (0, -3.6, 1.1), (0, 0, 0), (111, 117, 127))):
+        for name, boxes, eye, spot, mac in (("roof", room, (0, -6.5, 1.7), (0, .3, 0), (88, 90, 93)),
+                                            ("table", table, (0, -3.6, 1.1), (0, 0, 0), (121, 129, 144))):
             with self.subTest(name):
                 made = stage((eye, spot, 40), **bright)
                 for at, size, colour in (((0, 0, -.2), (12, 12, .2), "#8a847a"), *boxes):
                     made.add("box", colour, at, size, roughness=.9)
                 image, _, _ = rendered(made, 96, size=(240, 136))
                 floor_ = np.median(image[65:72, 117:124].reshape(-1, 3), 0)       # the spot, in the middle of the picture
-                print(f"\n  the floor under the {name} {floor_.astype(int).tolist()}, "
-                      f"by many paths {list(paths_give)}", flush=True)
-                self.assertLess(float(np.abs(floor_ - paths_give).max()), 6)
+                print(f"\n  the floor under the {name} {floor_.astype(int).tolist()}, on a Mac {list(mac)}", flush=True)
+                self.assertLessEqual(float(np.abs(floor_ - mac).max()), 3)
+
+    def test_what_a_rough_face_mirrors_of_the_sky_its_body_loses(self):
+        """A white floor under a sky of one colour throws back all that reaches it, face and body together, however
+        rough it is and however slanting it is seen. Neither is there a step where mirrors begin to be asked for."""
+        even = dict(power=0, ambient=.5, horizon=(.6, .6, .6), zenith=(.6, .6, .6))
+        for height in (.4, 3):
+            shown = []
+            for rough in (.05, .4, .74, .76, 1):
+                made = stage(((0, -4, height), (0, 0, 0), 38), **even)
+                made.add("box", "#ffffff", (0, 0, -.2), (40, 40, .2), roughness=rough)
+                image, _, _ = rendered(made, 96, size=(240, 136))
+                shown.append(np.median(image[65:72, 100:140].reshape(-1, 3), 0))
+            print(f"\n  a white floor seen from {height} m up, from smooth to rough "
+                  f"{[int(v[1]) for v in shown]}", flush=True)
+            with self.subTest(height=height):
+                self.assertLessEqual(float(np.ptp(shown, axis=0).max()), 3)
+                self.assertLessEqual(float(np.abs(shown[2] - shown[3]).max()), 1)
 
     def test_a_closed_room_takes_no_light_of_the_sky(self):
         """What a ray hit took the sky of the shot as if it stood in the open, and a room with no way in was lit

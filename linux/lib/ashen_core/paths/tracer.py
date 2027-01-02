@@ -110,23 +110,26 @@ class Tracer:
         self.device.wait_for_idle()
         self.size = width, height
         usage = self.spy.BufferUsage.unordered_access | self.read
-        self.around, self.seen = (self.device.create_buffer(size=width * height * 8, struct_size=8, usage=usage)
-                                  for _ in range(2))
+        self.around, self.seen, self.gloss = (
+            self.device.create_buffer(size=width * height * 8, struct_size=8, usage=usage) for _ in range(3))
         self.shade = self.device.create_buffer(size=width * height * 4, struct_size=4, usage=usage)
         # What comes back is read from memory the processor keeps in its cache. Reading it where the kernels
         # write it took 70 ms for 16 MB on an RTX 4090.
         self.back = [self.device.create_buffer(size=width * height * 8, memory_type=self.spy.MemoryType.read_back,
-                                               usage=self.spy.BufferUsage.copy_destination) for _ in range(2)]
+                                               usage=self.spy.BufferUsage.copy_destination) for _ in range(3)]
 
     def walk(self, transport, values):
         """Follow rays from the picture `transport` (interop.py) holds: four layers of (H,W,4) floats, rows from
         the bottom up. `values` are the members of Params in rays.slang, without the size, row and lamps.
-        Returns the half floats of `around` and `seen`, (H,W,4) each."""
-        around, seen = self._run(self.kernel, transport, values, lambda: dict(positions=self.positions,
-            colours=self.colours, corners=self.corners, lampList=self.lamp_buffer, around=self.around, seen=self.seen),
-            ("around", "seen"), 8)
+        Returns the half floats of `around` and `seen`, (H,W,4) each, and under the sky of the shot those of `gloss`,
+        or else None in their place."""
+        outputs = ("around", "seen", "gloss") if values["openSky"] > 0 else ("around", "seen")
+        found = self._run(self.kernel, transport, values, lambda: dict(positions=self.positions,
+            colours=self.colours, corners=self.corners, lampList=self.lamp_buffer, around=self.around, seen=self.seen,
+            gloss=self.gloss), outputs, 8)
         width, height = self.size
-        return tuple(out.view("f2").reshape(height, width, 4) for out in (around, seen))
+        found = [out.view("f2").reshape(height, width, 4) for out in found]
+        return (*found, None)[:3]
 
     def shadows(self, transport, values):
         """The share of the sun or the round lamp that each dot sees, (H,W) floats. Of the picture only its depths
@@ -169,6 +172,6 @@ class Tracer:
     def close(self):
         """Let go of what lies on the card now; the tracer itself may live on until it is collected."""
         self.device.wait_for_idle()
-        self.tlas = self.blas = self.around = self.seen = self.shade = self.back = self.size = None
+        self.tlas = self.blas = self.around = self.seen = self.gloss = self.shade = self.back = self.size = None
         self.positions = self.colours = self.corners = self.lamp_buffer = None
         self.device.wait_for_idle()
