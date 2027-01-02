@@ -3203,6 +3203,14 @@ class Renderer:
         name, target = ("surface glass", self.color_target) if self._screen else ("surface", self.camera_target)
         # Smoke, the bulb of a lamp and whatever else rays pass by comes after the picture that metal looks at, but shows through glass.
         apart = behind & geometry.untraced & shiny.any()
+        # Where rays will mirror the sky on rough faces, the surfaces of this view leave that to them.
+        faces = 0
+        if self._along and self._screen and not sky_only and not self._along.why:
+            from .paths.engine import open_sky
+            faces = int(open_sky(main, self._panels))
+        surfaces = [program for key, program in programs.items() if key.startswith("surface")]
+        for program in surfaces:
+            _set(program, "skyFaces", faces)
         draw_view(self.color_target if sky_only else self.camera_target, self._size, main, mirrored, behind & ~apart)
         if self._along and not sky_only and self._along.shaded:
             # From what was just drawn, rays find how much of the sun each dot sees. The dots are drawn again,
@@ -3224,6 +3232,8 @@ class Renderer:
             draw_view(self.camera_target, self._size, main, mirrored, behind & ~apart)
             for program in lit_by_rays:
                 _set(program, "rayShaded", 0)
+        for program in surfaces:
+            _set(program, "skyFaces", 0)
         if self._screen and not sky_only:
             ctx.disable(gl.DEPTH_TEST)
             # Reconstruct and trace in the same local frame. Adding the

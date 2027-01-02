@@ -209,6 +209,25 @@ def sunlit_skin(way, picture):
     return skin & (picture[..., 0] > .6 * np.quantile(picture[..., 0][skin], .95))
 
 
+def quad(folder, side, rough, metal):
+    """A level square `side` metres to each side of its middle, as a .gltf file keeps one."""
+    at = np.array([[-side, 0, side], [side, 0, side], [side, 0, -side], [-side, 0, -side]], "<f4")
+    ways, index = np.tile(np.array((0, 1, 0), "<f4"), (4, 1)), np.array([0, 1, 2, 0, 2, 3], "<u2")
+    parts = at, ways, index
+    doc = dict(asset=dict(version="2.0"), scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0)],
+               meshes=[dict(primitives=[dict(attributes=dict(POSITION=0, NORMAL=1), indices=2, material=0)])],
+               materials=[dict(pbrMetallicRoughness=dict(roughnessFactor=rough, metallicFactor=metal))],
+               accessors=[dict(bufferView=0, componentType=5126, count=4, type="VEC3", min=at.min(0).tolist(), max=at.max(0).tolist()),
+                          dict(bufferView=1, componentType=5126, count=4, type="VEC3"),
+                          dict(bufferView=2, componentType=5123, count=6, type="SCALAR")],
+               bufferViews=[dict(buffer=0, byteOffset=sum(a.nbytes for a in parts[:k]), byteLength=a.nbytes) for k, a in enumerate(parts)],
+               buffers=[dict(uri="quad.bin", byteLength=sum(a.nbytes for a in parts))])
+    (folder / "quad.bin").write_bytes(b"".join(a.tobytes() for a in parts))
+    path = folder / "quad.gltf"
+    path.write_text(json.dumps(doc))
+    return path
+
+
 class WithoutRays(unittest.TestCase):
     """What must hold on any machine, with or without ray tracing."""
 
@@ -1298,6 +1317,79 @@ class InTheEngine(Traced):
             with self.subTest(height=height):
                 self.assertLessEqual(float(np.ptp(shown, axis=0).max()), 3)
                 self.assertLessEqual(float(np.abs(shown[2] - shown[3]).max()), 1)
+
+    def from_file(self, colour, rough, metal, light):
+        """A floor as a box, and the same one as a model from a file, each in a shot of its own."""
+        from studio import models
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        kept = mock.patch.object(models, "HOME", Path(folder.name) / "models")
+        kept.start()
+        self.addCleanup(kept.stop)
+        shots = []
+        for file in (False, True):
+            made = stage(((0, -6, .7), (0, 0, 0), 40), **light)
+            if file:
+                made.model(str(quad(Path(folder.name), 20, rough, metal)), (0, 0, 0), color=colour)
+            else:
+                made.add("box", colour, (0, 0, -.2), (40, 40, .2), roughness=rough, metallic=metal)
+            shots.append(made)
+        return shots
+
+    def test_a_model_from_a_file_leaves_its_face_to_the_rays(self):
+        """A model from a file has a faint mirror of its own, which compose.frag adds from what mirrors meet. Under the
+        sky of the shot rays add what its face mirrors, and with both it showed twice. Its metal keeps its mirror, and
+        without rays or under studio panels the model is as it was."""
+        from ashen_core import Renderer
+        sky = dict(power=0, ambient=.4, horizon=(.9, .9, .9), zenith=(.5, .65, .9))
+        for metal, paths, light, mirrored in ((0, 64, sky, 0), (1, 64, sky, 1), (0, 0, sky, 1), (0, 64, dict(sky, panels=STUDIO["panels"]), 1)):
+            with self.subTest(metal=metal, paths=paths, panels="panels" in light):
+                made = self.from_file("#c8c4bc", .15, metal, light)[1]
+                with Renderer(*SIZE, 1024, 1, paths=paths, lighting="gi", subframes=2, bloom=0) as renderer:
+                    renderer.render(made.scene, made.view)
+                    share = np.frombuffer(renderer.mirror_term.read(), renderer.mirror_term.dtype)
+                    floor = share.reshape(SIZE[1], SIZE[0], 4)[SIZE[1] // 4, :, 0]      # rows run from the bottom
+                    self.assertEqual(float(np.median(floor)), mirrored)
+
+    def test_a_floor_from_a_file_takes_the_sky_as_a_box_does(self):
+        """The same floor as a box and as a model from a file, smooth and rough, dark and light, and one of metal."""
+        sky = dict(power=0, ambient=.4, horizon=(.9, .9, .9), zenith=(.5, .65, .9))
+
+        def shown(made, paths):
+            image, _, _ = rendered(made, paths, size=(240, 136))
+            return np.median(image[64:72, 100:140].reshape(-1, 3), 0)
+        box, file = self.from_file("#c8a060", .15, 1, sky)
+        if np.abs(shown(box, 0) - shown(file, 0)).max() > 2:
+            self.skipTest("this driver does not draw a model from a file as it draws a box, without rays either")
+        for colour, rough, metal in (("#3a3a3e", .15, 0), ("#c8c4bc", .15, 0), ("#3a3a3e", .9, 0),
+                                     ("#c8c4bc", .9, 0), ("#c8a060", .15, 1)):
+            with self.subTest(colour=colour, rough=rough, metal=metal):
+                box, file = self.from_file(colour, rough, metal, sky)
+                of_box, of_file = shown(box, 64), shown(file, 64)
+                print(f"\n  {colour} at {rough}: box {of_box.astype(int).tolist()}, from a file {of_file.astype(int).tolist()}",
+                      flush=True)
+                self.assertLessEqual(float(np.abs(of_box - of_file).max()), 2)
+
+    def test_hair_and_coats_take_no_mirror_of_the_sky(self):
+        """Paths of the Mac light neither strands of hair nor the coats of animals, so neither gets the face that rays
+        add to what is lit, which made dark ones grey."""
+        from studio.later import finish
+        sky = dict(power=1, ambient=1.4, horizon=(.9, .9, .9), zenith=(.5, .65, .9))
+        head = stage(((.4, -1.1, 1.55), (0, 0, 1.18), 30), **sky)
+        hair = {"grow": "hair", "on": "skin", "color": "#14100e", "length": 12}
+        head.sculpt({"parts": dict(SCULPTED["parts"], hair=hair)}, (0, 0, 0))
+        dog = stage(((.4, -2, .8), (0, 0, .35), 40), **sky)
+        dog.person((0, 0, 0), rig=dict(like="dog", color="#1c1512", belly="#261c15"), heading=60)
+        for name, made, most in (("hair", head, 2.0), ("coat", dog, 1.45)):
+            with self.subTest(name):
+                finish(made.scene.objects, made.meshes)
+                drawn, _, _ = rendered(made, size=(320, 240))
+                traced, _, _ = rendered(made, 64, size=(320, 240))
+                dark = drawn.sum(-1) < 120
+                self.assertGreater(int(dark.sum()), 1000)
+                ratio = float(traced[dark].mean() / drawn[dark].mean())
+                print(f"\n  dark {name}: {ratio:.2f} times as light with rays as without", flush=True)
+                self.assertLess(ratio, most)
 
     def test_a_closed_room_takes_no_light_of_the_sky(self):
         """What a ray hit took the sky of the shot as if it stood in the open, and a room with no way in was lit

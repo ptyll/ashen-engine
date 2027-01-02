@@ -364,7 +364,8 @@ void walk(uint3 spot : SV_DispatchThreadID) {
     // is seen, as on the Mac (sends of Paths.metal), and its body loses what the face throws back. The paths to all
     // around carry it: over a smooth surface some of them leave along its mirror, and each counts for its share of both.
     const float4 material = layer(at, 2);
-    const bool shines = u.openSky > 0.0;
+    const bool faceless = layer(at, 3).w < 0.0; // hair and coats, which paths leave as they are on the Mac
+    const bool shines = u.openSky > 0.0 && !faceless;
     const float faceRough = saturate(normal.w), faceWide = max(faceRough * faceRough, 0.002), nv = max(dot(n, v), 1e-3);
     const float2 kept_ = keeps(faceRough, nv);
     const float more = 1.0 + FACE * (1.0 / max(0.05, kept_.x + kept_.y) - 1.0);
@@ -432,7 +433,8 @@ void walk(uint3 spot : SV_DispatchThreadID) {
     // town under snow says so: there its colour goes above one.
     around[at] = halves(float4(sum * (1.0 - lost) / float(max(u.rays, 1u)) / max(takes, float3(1.0)) + kept, 1.0));
     // compose.frag adds it as it is: the face gives the light its own colour, whatever the body's.
-    gloss[at] = packed(shine * (1.0 - saturate(material.a)) / float(max(u.rays, 1u)));
+    // All ones tells compose.frag that a dot has no face, so that it takes none from its neighbours either.
+    gloss[at] = faceless ? 0xffffffffu : packed(shine * (1.0 - saturate(material.a)) / float(max(u.rays, 1u)));
 
     // What a mirror meets, for the surfaces that compose.frag asks it for.
     const float rough = normal.w;

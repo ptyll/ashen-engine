@@ -1982,6 +1982,7 @@ uniform float paintCutoff;
 uniform int coverage_; // samples a pixel
 #endif
 uniform int shining; // 1: light itself, which adds to what is behind it and hides nothing
+uniform int skyFaces; // 1 where rays add what rough faces mirror of the sky to what is drawn now
 #if ASHEN_PASSES
 uniform vec2 passThing; // its number from 1, and 1 for water, which is never looked through
 #endif
@@ -2672,6 +2673,11 @@ void main() {
     // Paint, plastic and leather have a faint mirror too. Without panels only metal shows what it mirrors.
     // A floor that shows the mirrored view has the sky in it already.
     float sees = panelled > 0.0 && !figure && !pool ? 1.0 : share_;
+#if ASHEN_PAINT
+    // A model from a file has its faint mirror in sees. Where rays mirror the sky on its face, that is theirs,
+    // and only its metal keeps a mirror of its own, as on anything else.
+    if (skyFaces > 0) sees = metalness;
+#endif
     vec3 sheen = mirrored * around * sees;
     vec3 fill = view.sunlightAndAmbient.w * sky, up = view.skyUp.rgb;
     if (view.daylight.x>0.0) {
@@ -3047,7 +3053,9 @@ void main() {
 #if defined(ASHEN_LIFELIKE) && ASHEN_LIFE && ASHEN_LIFE != 2
         gMaterial.rgb *= vOpen; // light that bounced here has the same way in
 #endif
-        gMirror = pool ? vec4(coreLinear(reflected), mirrorWeight) : vec4(sees, 0.0, 0.0, -coat);
+        // Paths of the Mac light neither strands of hair nor coats, so tell rays to give them no face either.
+        bool faceless = skyFaces > 0 && (ASHEN_LIFE == 3 || figure && vFinish.z < -12.5 && vFinish.z > -21.5);
+        gMirror = pool ? vec4(coreLinear(reflected), mirrorWeight) : vec4(faceless ? -1.0 : sees, 0.0, 0.0, -coat);
         gHook = vec4(rgb - lean * drawn, 0.0);
         gLean = vec4(lean, crease);
 #if defined(ASHEN_HAIR_COVERAGE) && ASHEN_LIFE == 3
@@ -3729,6 +3737,7 @@ uniform sampler2D hookMap;
 uniform sampler2D leanMap;
 uniform usampler2D glossMap;    // of a picture that rays light: what rough faces mirror of all around
 uniform int glossed;
+const uint NO_FACE = 0xffffffffu;   // there: hair and coats, which have none
 
 vec3 coreGloss(ivec2 q) {       // as packed() of rays.slang keeps it
     uint v = texelFetch(glossMap, q, 0).r;
@@ -3770,7 +3779,7 @@ void coreSmooth(ivec2 g, float depth, vec3 n, bool indirect, float rough,
             occlusion += texelFetch(occlusionMap, q, 0).r * w;
             if (indirect) bounce += texelFetch(bounceMap, q, 0).rgb * w;
             weight += w;
-            if (glossed > 0) {
+            if (glossed > 0 && texelFetch(glossMap, q, 0).r != NO_FACE) {
                 float near = w * exp(-sharp * float(i * i + j * j));
                 sheen += coreGloss(q) * near;
                 sheened += near;
@@ -3785,7 +3794,7 @@ void coreSmooth(ivec2 g, float depth, vec3 n, bool indirect, float rough,
     open = weight > 0.0 ? occlusion / weight : texelFetch(occlusionMap, g, 0).r;
     if (indirect) bounce = weight > 0.0 ? bounce / weight : texelFetch(bounceMap, g, 0).rgb;
     if (glossy) seen = shared > 0.0 ? seen / shared : texelFetch(reflectionMap, g, 0);
-    if (glossed > 0) sheen = sheened > 0.0 ? sheen / sheened : coreGloss(g);
+    if (glossed > 0) sheen = texelFetch(glossMap, g, 0).r == NO_FACE ? vec3(0.0) : sheened > 0.0 ? sheen / sheened : coreGloss(g);
 }
 
 void main() {
