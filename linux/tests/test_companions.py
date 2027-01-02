@@ -509,6 +509,40 @@ class Companions(unittest.TestCase):
                 self.assertGreater(np.linalg.norm(q-a-s[:, None]*(b-a), axis=1).min(), .09, angle)
             self.assertEqual(solved, sum(frames))
 
+    def test_what_follows_a_guide_is_combed_out_of_the_shapes(self):
+        from studio import companions
+        dress(self.folder)
+        for name, change in (("hair", lambda q: q.update(collider_margin_m=0)),
+                             ("collision", lambda q: q["shapes"][0].update(radius_a=.19, radius_b=.19))):         # the tips, not the roots
+            spec = json.loads((self.folder/f"{name}.json").read_text())
+            change(spec)
+            (self.folder/f"{name}.json").write_text(json.dumps(spec))
+        made, _ = self.brought()
+        links = lambda p: np.linalg.norm(np.diff(p, axis=1), axis=2)
+
+        def depth(p, t, pose):                              # of the free points, into the capsule on the back
+            chest = made.stand(t, "lean", pose)[0] @ np.linalg.inv(made.stand(0, "none")[0])
+            into = made.place @ made.axes
+            a, b = ((np.array(end, float) @ into[:3, :3].T+into[:3, 3]) @ chest[made.node("chest")][:3, :3].T
+                    + chest[made.node("chest")][:3, 3] for end in ([0, 1.0, 0], [0, 1.4, 0]))
+            q = p[:, 2:].reshape(-1, 3)
+            s = np.clip((q-a) @ (b-a)/((b-a) @ (b-a)), 0, 1)
+            return .19-np.linalg.norm(q-a-s[:, None]*(b-a), axis=1).min()
+
+        keys = [{"at": 0, "pose": {"head": [0, 0, 0]}}, {"at": .5, "pose": {"head": [0, 0, 40]}}]
+        for how, pose, now in (("clip", None, None), ("keys", keys, {"head": [0, 0, 40]}),
+                               ("one pose", {"head": [0, 60, 0]}, {"head": [0, 60, 0]})):
+            with self.subTest(how):
+                got = strand_points(self.parts(made, 1.5, "lean", pose=pose))
+                with patch.object(companions, "clear", lambda *a: None):
+                    free = strand_points(self.parts(made, 1.5, "lean", pose=pose))
+                self.assertGreater(depth(free, 1.5, now), .001)        # there is something to comb out
+                self.assertLess(depth(got, 1.5, now), 1e-4)
+                np.testing.assert_allclose(links(got), links(free), rtol=.01, err_msg=how)
+                np.testing.assert_allclose(got[:, :2], free[:, :2], atol=1e-6)          # the roots stay
+                inside = np.linalg.norm(got-free, axis=2).max(1) > 0
+                self.assertFalse(inside.all())                          # a strand with nothing inside is as it was
+
     def test_six_copies_out_of_step_are_solved_once(self):
         dress(self.folder)
         made, _ = self.brought()

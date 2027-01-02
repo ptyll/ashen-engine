@@ -329,19 +329,64 @@ def moved(p, M):
     return np.einsum("...ij,...j->...i", M[..., :3, :3], p)+M[..., :3, 3]
 
 
+def box(row):
+    """The corners of the box along the axes that holds the capsule of a row."""
+    reach = max(row[3], row[7])+1e-6
+    return np.minimum(row[:3], row[4:7])-reach, np.maximum(row[:3], row[4:7])+reach
+
+
 def clear(points, capsules):
     """Push points, in place, out of the tapered capsules given as rows of end, radius, end, radius."""
     for _ in range(32):
         deepest = 0.
         for row in np.asarray(capsules, float):
-            a, along = row[:3], row[4:7]-row[:3]
-            share = np.clip((points-a) @ along/max(along @ along, 1e-12), 0, 1)
-            off = points-a-share[:, None]*along
+            low, high = box(row)
+            x, y, z = points.T                              # one column at a time is twice as fast as all(1)
+            near = np.flatnonzero((x > low[0]) & (x < high[0]) & (y > low[1]) & (y < high[1]) & (z > low[2]) & (z < high[2]))
+            if not len(near): continue
+            if len(near) == 1 < len(points): near = near.repeat(2)  # numpy rounds the product of a single row another way
+            elif 2*len(near) > len(points): near = slice(None)      # copying most of them out and back costs more
+            some, a, along = points[near], row[:3], row[4:7]-row[:3]
+            share = np.clip((some-a) @ along/max(along @ along, 1e-12), 0, 1)
+            off = some-a-share[:, None]*along
             far, radius = np.linalg.norm(off, axis=1), row[3]+(row[7]-row[3])*share
             if (inside := far < radius).any():
-                points[inside] += off[inside]*(1.001*radius[inside]/np.maximum(far[inside], 1e-9)-1)[:, None]
+                some[inside] += off[inside]*(1.001*radius[inside]/np.maximum(far[inside], 1e-9)-1)[:, None]
+                points[near] = some
                 deepest = max(deepest, float((radius-far)[inside].max()))
         if deepest < 1e-4: break
+
+
+def comb(strands, pinned, capsules):
+    """Push what is free of the strands, in place, out of the capsules and give their links their lengths back, from the
+    root on. A strand with nothing inside stays as it was."""
+    rows = np.asarray(capsules, float).reshape(-1, 8)
+    free = strands[:, pinned:]
+    ends = [(free[..., i].min(1), free[..., i].max(1)) for i in range(3)]      # the box each strand is in
+    near = np.zeros(len(strands), bool)
+    for low, high in map(box, rows):
+        near |= np.logical_and.reduce([(least < high[i]) & (most > low[i]) for i, (least, most) in enumerate(ends)])
+    near = np.flatnonzero(near)                         # no other strand can have anything inside
+    if not len(near): return
+    if len(near)*free.shape[1] == 1 < len(strands):     # for the same reason, not one row alone
+        near = np.append(near, 0 if near[0] else 1)
+    free = free[near].reshape(-1, 3)
+    clear(free, rows)
+    free = free.reshape(len(near), -1, 3)
+    pushed = (free != strands[near, pinned:]).any((1, 2))
+    if not pushed.any(): return
+    some = near[pushed]
+    new = strands[some]
+    length = np.linalg.norm(np.diff(new, axis=1), axis=2)
+    new[:, pinned:] = free[pushed]
+    for _ in range(8):                              # each round lays the lengths and pushes again, so nothing ends inside
+        for k in range(pinned, new.shape[1]):
+            link = new[:, k]-new[:, k-1]
+            new[:, k] = new[:, k-1]+link*(length[:, k-1]/np.maximum(np.linalg.norm(link, axis=1), 1e-9))[:, None]
+        points = new[:, pinned:].reshape(-1, 3)
+        clear(points, rows)
+        new[:, pinned:] = points.reshape(len(some), -1, 3)
+    strands[some] = new
 
 
 class Strands:
@@ -386,18 +431,15 @@ class Strands:
         return sim, pins
 
     def mesh(self, M, solved, to=None, capsules=()):
-        """The strands under the joints M the solver saw. With `to` they are then turned with those joints and kept out of
-        the capsules posed that way."""
+        """The strands under the joints M the solver saw. With `to` they are then turned with those joints. Either way
+        they are combed out of the capsules given: the solver keeps only the guides out of them."""
         from .hair import ribbons
         out = self.carried(M)
         if solved is not None:
             out += (solved.reshape(len(self.guides), -1, 3)-out[self.guides])[self.follows]
         if to is not None:
             out = moved(out, (to @ np.linalg.pinv(M))[self.joint][:, None])
-            free = out[:, self.spec["pinned"]:]
-            points = free.reshape(-1, 3).copy()
-            clear(points, capsules)
-            free[:] = points.reshape(free.shape)
+        comb(out, self.spec["pinned"], capsules)
         return ribbons(out, self.widths, self.color, taper=(1, 1), scale=1.)
 
 
@@ -644,12 +686,13 @@ class Worn:
     def __getstate__(self):
         return {**vars(self), "kept": {}, "joints": {}}
 
-    def capsules(self, thing, M):
-        """The shapes a thing can touch, posed, as the cloth solver takes them."""
+    def capsules(self, thing, M, margin=None):
+        """The shapes a thing can touch, posed, as the cloth solver takes them: wider by its margin unless told another."""
         rows = []
+        margin = thing.margin if margin is None else margin
         for joint, a, ra, b, rb in thing.shapes:
             a, b = (moved(moved(np.array(p, float), self.into), M[joint]) for p in (a, b))
-            rows.append((*a, (ra+thing.margin)*self.size, *b, (rb+thing.margin)*self.size))
+            rows.append((*a, (ra+margin)*self.size, *b, (rb+margin)*self.size))
         return np.array(rows, "f4").reshape(-1, 8)
 
     def solved(self, t, clip, keys):
@@ -681,7 +724,11 @@ class Worn:
         t = min(LONGEST, max(0., float(t)))
         M = self.model.stand(t, clip, pose)[0] @ self.rest
         bare = M if keys or not pose else self.model.stand(t, clip)[0] @ self.rest
-        posed = lambda thing: () if bare is M else (M, self.capsules(thing, M))
+
+        def posed(thing):
+            if bare is not M: return M, self.capsules(thing, M)
+            # What was solved as it stands needs only what follows a guide combed out of the shapes themselves.
+            return None, self.capsules(thing, M, 0.) if isinstance(thing, Strands) else ()
         try:
             if self.trouble: raise RuntimeError(self.trouble)
             meshes = [thing.mesh(bare, got, *posed(thing)) for thing, got in zip(self.things, self.solved(t, clip, keys))]
