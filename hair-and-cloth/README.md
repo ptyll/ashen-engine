@@ -42,7 +42,7 @@ exactly on the first and last point.
 | `widths` | point | m, drawn diameter. A curve stands for a small lock, so it is thicker than a hair |
 | `primvars:displayColor` | strand | linear RGB, 0 to 1 |
 
-## hair.json (version 1)
+## hair.json (`ashen-hair`, version 1)
 
 | Field | Unit | Meaning |
 |---|---|---|
@@ -65,7 +65,7 @@ the weight too (Ashen's loader lifts each spring target by `9.81 / spring` metre
 A strand that is not a guide is carried by its joint and then takes what its guide moved beyond that, point by point:
 `p(t) = carried(p, t) + (guide(t) - carried(guideRest, t))`. Simulating all 320 is just as valid.
 
-## cloth.json (version 2)
+## cloth.json (`ashen-cloth`, version 1)
 
 Each entry of `cloths` is one sheet. Its vertices and triangles are those of `mesh_node` in the `.glb` (429 and 768).
 
@@ -84,7 +84,7 @@ Each entry of `cloths` is one sheet. Its vertices and triangles are those of `me
 Match pins by `rest_position` if your importer reorders vertices. Ashen and Blender keep the order. The material
 values are a plausible light wool. They are not measured.
 
-## collision.json (version 1)
+## collision.json (`ashen-collision`, version 1)
 
 `shapes` are tapered capsules: `name`, `joint`, ends `a` and `b` (m), `radius_a` and `radius_b` (m). Ashen solves them
 in the order of `collides_with`.
@@ -125,9 +125,15 @@ The first three should agree to a millimetre in any engine. The last two will di
   inside the loader, and the hair margin, before in `cloth.json`, are here too.
 - `collision.json` is new: the same nine capsules, taken out of `cloth.json`. Their `used_by` became the
   `collides_with` lists.
-- `cloth.json` is now version 2, without the shapes, hair margin, gravity, frame and note.
+- `cloth.json` no longer holds the shapes, hair margin, gravity, frame and note.
 - The loader runs hair, cloth or both. `check.py` and `test_check.py` are new.
 - `figure.glb`, `reference-motion.usd` and `reference/` are unchanged. The captions in those pictures do not name the new files.
+
+## The names of the formats
+
+The three `.json` files are now `ashen-hair`, `ashen-cloth` and `ashen-collision`, all version 1, the names an engine
+reads. Before they began with `ashen-sample-`, and `cloth.json` was version 2. Only `format` and `version` changed;
+every other value, the geometry and the reference motion are the same.
 
 ## What was tried, and what was not
 

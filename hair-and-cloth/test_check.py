@@ -95,9 +95,9 @@ class Broken(unittest.TestCase):
                 self.edit(name, lambda s: s.pop("version"))
                 self.expect(1, f'{name}: "version" is missing')
 
-    def test_the_first_cloth_version(self):
-        self.edit("cloth.json", lambda s: s.__setitem__("version", 1))
-        self.expect(1, "cloth.json: version 1, this check knows version 2")
+    def test_a_version_this_check_does_not_know(self):
+        self.edit("cloth.json", lambda s: s.__setitem__("version", 2))
+        self.expect(1, "cloth.json: version 2, this check knows version 1")
 
     def test_an_unknown_joint(self):
         self.edit("hair.json", lambda s: s["root_joint"].__setitem__(0, "Hat"))

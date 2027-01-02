@@ -1,6 +1,6 @@
 {
- "format": "ashen-sample-cloth",
- "version": 2,
+ "format": "ashen-cloth",
+ "version": 1,
  "licence": "CC0 1.0",
  "units": "metres, kilograms, seconds, newtons",
  "cloths": [

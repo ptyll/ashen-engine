@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-VERSIONS = {"hair.json": 1, "cloth.json": 2, "collision.json": 1}
+VERSIONS = {"hair.json": 1, "cloth.json": 1, "collision.json": 1}
 HEADER = {"format": str, "version": int, "licence": str, "units": str}
 # A field is a type, "vec3", [type] for a list, or (lowest, highest) for a number.
 HAIR = {"curves": str, "replaces_node": str, "pinned_points": int, "shape_hold_per_s2": (0, 1e4),
@@ -93,7 +93,7 @@ def read_json(path):
         problem(f'{path.name}: "version" is missing')
     elif spec["version"] != VERSIONS[path.name]:
         problem(f'{path.name}: version {spec["version"]}, this check knows version {VERSIONS[path.name]}')
-    kind = "ashen-sample-"+path.stem
+    kind = "ashen-"+path.stem
     if spec.get("format") != kind:
         problem(f'{path.name}: "format" should be "{kind}"')
     return spec

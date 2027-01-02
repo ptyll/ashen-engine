@@ -80,7 +80,7 @@ def chosen():
 
 def read_json(name, version):
     spec = json.loads((HERE/name).read_text())
-    kind = "ashen-sample-"+Path(name).stem
+    kind = "ashen-"+Path(name).stem
     assert spec["format"] == kind and spec["version"] == version, f"{name}: this loader reads {kind} version {version}"
     return spec
 
@@ -108,7 +108,7 @@ def hair_file():
 
 @cache
 def cloth_file():
-    return read_json("cloth.json", 2)
+    return read_json("cloth.json", 1)
 
 
 @cache

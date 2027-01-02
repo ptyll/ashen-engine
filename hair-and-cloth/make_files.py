@@ -271,7 +271,7 @@ def capsules(cloth_points, shirt):
 
 def hair_settings(guide, collides_with):
     return dict(
-        format="ashen-sample-hair", version=1, licence="CC0 1.0", units="metres, kilograms, seconds",
+        format="ashen-hair", version=1, licence="CC0 1.0", units="metres, kilograms, seconds",
         curves="/Hair/Ponytail",
         replaces_node="StandIn_Ponytail",
         pinned_points=PINNED,
@@ -333,13 +333,13 @@ def main():
     colliders = capsules(P32.astype(float), clothes_of(clothes, "Shirt"))
     touched = lambda who: [c["name"] for c in colliders if who in c["used_by"]]
     collision = dict(
-        format="ashen-sample-collision", version=1, licence="CC0 1.0", units="metres",
+        format="ashen-collision", version=1, licence="CC0 1.0", units="metres",
         rule="A tapered capsule has its own radius at each end and is given in the rest pose. It moves rigidly with its "
              "joint: point(t) = jointWorld(t) * inverse(jointWorldAtRest) * point.",
         shapes=[dict(name=c["name"], type="tapered_capsule", **{k: c[k] for k in ("joint", "a", "radius_a", "b", "radius_b")})
                 for c in colliders])
     cloth = dict(
-        format="ashen-sample-cloth", version=2, licence="CC0 1.0", units="metres, kilograms, seconds, newtons",
+        format="ashen-cloth", version=1, licence="CC0 1.0", units="metres, kilograms, seconds, newtons",
         cloths=[dict(
             name="capelet",
             mesh_node="StandIn_Capelet",
