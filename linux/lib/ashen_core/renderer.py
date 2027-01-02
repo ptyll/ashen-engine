@@ -46,6 +46,7 @@ from studio.threads import together
 from . import cardhair
 from .between import Frame, Span, Unlike
 from .scene import Camera, Scene, unit, vector, view_matrix
+from .still import Pose, Still
 
 # How the sun's maps follow the camera is worked out in one place, for the Mac and here.
 _spec = importlib.util.spec_from_file_location("ashen_core.metal_renderer", Path(__file__).resolve().parents[3] / "mac/ashen_core/renderer.py")
@@ -1147,6 +1148,8 @@ class Renderer:
             self._resources.callback(lambda: [buffer.release() for buffer in self._refilled.values()])
             self._resources.callback(lambda: [buffer.release() for buffer in self._keys.values()])
             self._resources.callback(self._kept.clear)
+            self._still = Still(ctx)
+            self._resources.callback(self._still.drop)
             self._card = None
             if lifelike and cardhair.wanted():
                 self._card = cardhair.CardHair.made(ctx)
@@ -1904,7 +1907,7 @@ class Renderer:
                                    drawn=drawn, resources=kept,
                                    points=np.array(vertices[:, :20], "f4") if self._along else None)    # for rays
 
-    def _geometry(self, scene, shadows, camera=None, view=None, *, shown=None):
+    def _geometry(self, scene, shadows, camera=None, view=None, *, shown=None, keep_rows=False):
         # Only immutable Studio geometry gets a token, as on the Mac. Every other
         # pose is packed again, and a frozen one stays on the GPU between subframes.
         stamp = getattr(scene, "_static_token", None)
@@ -1988,7 +1991,21 @@ class Renderer:
             scene = lidded(scene, self._card)   # only eyes get new meshes, in copies of the items
         moving = scene.objects
         items = [(item, getattr(item, "count", 1)) for item in moving]
-        vertices = flatten(scene, False, local, optics=True, data=data, matter=matter, strands=strands, fill=fill)[0]
+        paints = [getattr(o.mesh, "paint", None) for o in (*moving, *(o for o, _, _ in fixed))]
+        palette, multiple = {}, False
+        if any(paints):
+            if self._batch_paint and len(paints) > 1:
+                palette = _palette(paints, PALETTE_ROWS)
+            multiple = any(getattr(o.mesh, "map_uv", None) is not None for o in (*moving, *(o for o, _, _ in fixed)))
+        # Parts that are as they were in the pose on the card are neither made nor sent again. Rays and the card's own
+        # compute shaders read or write all rows, and a span asks for them too.
+        stays = None
+        if keep_rows and self._still.limit and not self._card and self._along is None:
+            stays = Pose(self._still, moving, row_width(True, data, matter, local), (data, matter, local),
+                         paints[:len(moving)], palette, multiple)
+        vertices = flatten(scene, False, local, optics=True, data=data, matter=matter, strands=strands, fill=fill, keep=stays)[0]
+        if stays and not stays.on:
+            stays = None
         batches = []
         for item, mesh, offset in fixed:
             size = len(item.mesh.corners)
@@ -2014,7 +2031,11 @@ class Renderer:
         if fill.jobs:
             self._make_current()
         ends_of_card = self._card.run(fill.jobs, vertices.shape[1]) if fill.jobs else ()
+        skipped = stays.restore(vertices, heads, counts[:len(moving)]) if stays else None
         first = vertices[heads, :16]
+        if stays:
+            low, high = _bounds_beside(vertices, heads, skipped)
+            stays.note(first, low, high)
         if batches:
             first = np.vstack([first[:,:16], *(b.first[:,:16] for b in batches)])
         # The city mesh carries a finish per corner. Its traffic carries the same
@@ -2022,23 +2043,22 @@ class Renderer:
         grow = np.repeat([hasattr(item,"drawn") for item,_ in items],counts) if plants else None
         city = np.repeat(town, counts) | (first[:, 11] == -20) if streets else None
         clear = (np.where(first[:, 15] < 0, -1 - first[:, 15], first[:, 15]).astype(np.uint32) % 256) / 255
-        paints, extra = [getattr(item.mesh, "paint", None) for item, _ in items], None
-        palette = {}
+        extra = None
         paint_keys = caster_paint = None
         glass = clear > 0
         mirroring = np.repeat([mirrors(item.material, finishes(item.mesh)) > 0 for item, _ in items], counts).astype(bool)
         shiny = (first[:, 11] >= 0) & ((first[:, 10] > 0) | mirroring | (first[:, 12] > 0) | self._anywhere) & ~glass
         if any(paints):
             owner = np.repeat(np.arange(len(items)), counts)
-            if self._batch_paint and len(paints) > 1:
-                palette = _palette(paints, PALETTE_ROWS)
-            multiple = any(getattr(item.mesh, "map_uv", None) is not None for item, _ in items)
             extra = np.zeros((len(vertices), 11 if multiple else 3), "f4")
             # A swarm repeats the same UV and vertex color rows. Expand
             # indexed corners once per item and broadcast to all its copies.
             start = 0
-            for (item, count), size, paint in zip(items, room, paints):
+            for i, ((item, count), size, paint) in enumerate(zip(items, room, paints)):
                 end = start + count*size
+                if stays and i in stays.kept:       # its rows on the card say all this already
+                    start = end
+                    continue
                 if paint is not None and end > start:
                     mesh = item.mesh
                     rows = mesh.wrap[mesh.corners] if mesh.corners is not None else mesh.wrap
@@ -2102,7 +2122,9 @@ class Renderer:
             picture_levels = max(glass_levels, mirrored, levels(np.log2(self.height) - 4))
         sun = spheres = None
         if casts.any():
-            if fill.jobs:           # the card knows where its corners are, the rows here do not
+            if stays:
+                pass                # measured above, or remembered for the parts that were not made
+            elif fill.jobs:         # the card knows where its corners are, the rows here do not
                 part = {id(item): k for (item, _), k in zip(items[:len(moving)], np.cumsum([0, *counts[:len(moving)]]))}
                 of_card = [part[id(job["item"])] for job in fill.jobs]
                 low, high = _bounds_beside(vertices, heads, of_card)
@@ -2165,7 +2187,7 @@ class Renderer:
         if any(alive(item.mesh) for item, _ in items) and ("living" in self._parts or any(hasattr(item.mesh, "seen") or hasattr(item.mesh, "own") for item in moving)):
             kinds = np.repeat([alive(item.mesh) if paint is None else 0 for (item, _), paint in zip(items, paints)], counts)
             geometry.life = {f"{kind}{day}": kinds == kind for kind in np.unique(kinds[kinds > 0]).tolist()}
-        geometry.still = fill.still
+        geometry.still, geometry.stays = fill.still, stays
         geometry.who = None
         if self._skin and any(str(name).split()[0] == "1" for name in geometry.life):
             # A sculpture's parts are one person. Anything else alive is its own.
@@ -2236,7 +2258,7 @@ class Renderer:
                 vp[:2] += np.outer(point * focal / distance, vp[3])
             vp[:2] -= np.outer(jitter, vp[3])
         if geometry is None:
-            geometry = self._geometry(scene, shadows, camera, vp, shown=shown)
+            geometry = self._geometry(scene, shadows, camera, vp, shown=shown, keep_rows=True)
         if self._asked:
             self._tell_looks(geometry.life)
         reflection = shown is not None
@@ -2385,6 +2407,9 @@ class Renderer:
         self._loaded = self._sunlit = self._lamplit = None
         self._uploads.close()
         ctx = self.ctx
+        stays = getattr(geometry, "stays", None)
+        if stays is None:
+            self._still.drop()
 
         def own(obj):
             self._uploads.callback(obj.release)
@@ -2407,7 +2432,12 @@ class Renderer:
         figured = self._along is not None and self._along.figured
         if len(vertices):
             keep = geometry.life or geometry.index is not None      # as many rows come with every pose
-            buffer = self._refill("vertices", vertices, not geometry.card) if keep else own(ctx.buffer(vertices))     # what the card made is laid over them below
+            if stays:
+                if "vertices" in self._refilled:
+                    self._refilled.pop("vertices").release()
+                buffer = stays.put("vertices", vertices)
+            else:
+                buffer = self._refill("vertices", vertices, not geometry.card) if keep else own(ctx.buffer(vertices))     # what the card made is laid over them below
             # GLSL can optimise out any input unused by the shot (e.g. tag
             # without a SURFACE hook). Keep its slot in the packed stride.
             more = [one for one, used in ((DATA, geometry.data), ((" 4f",("substance",)), geometry.matter is not None), (LOCAL, geometry.local)) if used]
@@ -2452,7 +2482,7 @@ class Renderer:
                     self._vaos[name] = own(array(self._program(name), content))
             inputs = {"caster": [(buffer, f"3f {vertices.strides[0]-12}x", "point")], "surface": [(buffer, layout, *names)]}
             if extra is not None:
-                uv_buffer = own(ctx.buffer(extra))
+                uv_buffer = stays.put("extra", extra) if stays else own(ctx.buffer(extra))
                 multiple = extra.shape[1] == 11
                 _set(self._program("surface paint"), "separateUV", multiple)
             for name, content in inputs.items():
@@ -2474,7 +2504,9 @@ class Renderer:
                         self._vaos["surface paint paths"] = own(array(program, content+[(uv_buffer, *fields)]))
         # A cached pose reuses these GPU buffers. Only the draw ranges,
         # materials and lighting bounds are needed on the CPU from here.
-        geometry.vertices = geometry.index = geometry.extra = geometry.still = geometry.palette = geometry.strands = None
+        if stays:
+            stays.done()
+        geometry.vertices = geometry.index = geometry.extra = geometry.still = geometry.palette = geometry.strands = geometry.stays = None
         self._loaded = geometry
         geometry.errors = None
 

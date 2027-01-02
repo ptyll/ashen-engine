@@ -64,6 +64,7 @@ Check `cloth.status` and `sculpting.status` in capabilities. Each solver builds 
 | `ASHEN_CARD_SHAPES=1` | The card also mixes the shapes, such as a smile, of the parts it takes |
 | `ASHEN_CARD_FROM=2000000` | Points from which a part with faces goes to the card. A small one costs little on the processor |
 | `ASHEN_CARD_KEEP=2048` | MiB of parts at rest that stay on the card |
+| `ASHEN_STILL_MIB=2048` | Plain meshes and models that are as they were in the last pose are neither made nor sent to the card again, from subframe to subframe and from frame to frame. The pictures are the same. This is the most MiB the corners of a pose may take and still be kept on the card. A larger pose is made anew each time, as every pose is with 0. Not with `--lighting paths`, three poses or parts bent on the card |
 
 `ASHEN_CARD_HAIR=1` and `ASHEN_CARD_FACES=1` bend the hair and the large parts of sculptures on the card (OpenGL 4.3). They and the other `ASHEN_CARD_` settings count only with `--lifelike`. Without it nothing changes.
 

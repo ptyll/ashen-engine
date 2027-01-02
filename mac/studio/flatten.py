@@ -434,7 +434,7 @@ def _strands(chunk, item, pick, surface, strands, start, total):
         out[use, 3:6] = along[indices]
 
 
-def flatten(scene, shadows=True, local=False, optics=False, data=False, matter=False, strands=None, fill=None):
+def flatten(scene, shadows=True, local=False, optics=False, data=False, matter=False, strands=None, fill=None, keep=None):
     """Return (vertices, casters).
 
     local adds three columns with each corner's position in its own mesh.
@@ -448,6 +448,9 @@ def flatten(scene, shadows=True, local=False, optics=False, data=False, matter=F
     where those of an item start and end, the item and one row per copy with
     its material. False leaves the item to this function. Its room says how
     many rows an item gets, for corners that meet in a point can share one.
+    keep is asked about the rows of an item, or of the run of items made side by
+    side, before they are made. It gets the rows, where these start and end and
+    which items they are. True leaves them unwritten, for the caller has them.
     """
     own = 15+optics
     width = row_width(optics, data, matter, local)
@@ -495,6 +498,10 @@ def flatten(scene, shadows=True, local=False, optics=False, data=False, matter=F
                 stop += 1
             count = stop-i
         end = start + size*(stop-i)
+        if keep and keep(vertices, start, end, i, stop):
+            _normalize(vertices[pending:start, 3:6])
+            start = pending = end
+            continue
         chunk = vertices[start:end]
         if optics and isinstance(mesh, Figure) and not hasattr(mesh, "rule") and not hasattr(mesh, "damp") and not (
                 hasattr(mesh, "card") and getattr(mesh, "alive", 0) != 11):      # a card that bends it measures its lips
