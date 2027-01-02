@@ -111,35 +111,35 @@ class Tracer:
         self.size = width, height
         usage = self.spy.BufferUsage.unordered_access | self.read
         self.around, self.seen, self.gloss = (
-            self.device.create_buffer(size=width * height * 8, struct_size=8, usage=usage) for _ in range(3))
+            self.device.create_buffer(size=width * height * each, struct_size=each, usage=usage) for each in (8, 8, 4))
         self.shade = self.device.create_buffer(size=width * height * 4, struct_size=4, usage=usage)
         # What comes back is read from memory the processor keeps in its cache. Reading it where the kernels
         # write it took 70 ms for 16 MB on an RTX 4090.
-        self.back = [self.device.create_buffer(size=width * height * 8, memory_type=self.spy.MemoryType.read_back,
-                                               usage=self.spy.BufferUsage.copy_destination) for _ in range(3)]
+        self.back = [self.device.create_buffer(size=width * height * each, memory_type=self.spy.MemoryType.read_back,
+                                               usage=self.spy.BufferUsage.copy_destination) for each in (8, 8, 4)]
 
     def walk(self, transport, values):
         """Follow rays from the picture `transport` (interop.py) holds: four layers of (H,W,4) floats, rows from
         the bottom up. `values` are the members of Params in rays.slang, without the size, row and lamps.
-        Returns the half floats of `around` and `seen`, (H,W,4) each, and under the sky of the shot those of `gloss`,
-        or else None in their place."""
-        outputs = ("around", "seen", "gloss") if values["openSky"] > 0 else ("around", "seen")
+        Returns the half floats of `around` and `seen`, (H,W,4) each, and under the sky of the shot the (H,W) words of
+        `gloss`, as packed() of rays.slang keeps them, or else None in their place."""
+        outputs = (("around", 8), ("seen", 8), ("gloss", 4))[:3 if values["openSky"] > 0 else 2]
         found = self._run(self.kernel, transport, values, lambda: dict(positions=self.positions,
             colours=self.colours, corners=self.corners, lampList=self.lamp_buffer, around=self.around, seen=self.seen,
-            gloss=self.gloss), outputs, 8)
+            gloss=self.gloss), outputs)
         width, height = self.size
-        found = [out.view("f2").reshape(height, width, 4) for out in found]
-        return (*found, None)[:3]
+        halves = [out.view("f2").reshape(height, width, 4) for out in found[:2]]
+        return (*halves, found[2].view("u4").reshape(height, width) if len(found) > 2 else None)
 
     def shadows(self, transport, values):
         """The share of the sun or the round lamp that each dot sees, (H,W) floats. Of the picture only its depths
         and normals are read."""
-        shade, = self._run(self.shader, transport, values, lambda: dict(shade=self.shade), ("shade",), 4)
+        shade, = self._run(self.shader, transport, values, lambda: dict(shade=self.shade), (("shade", 4),))
         width, height = self.size
         return shade.view("f4").reshape(height, width)
 
-    def _run(self, kernel, transport, values, own, outputs, each):
-        """Run a kernel over every dot and give the bytes of its `outputs`, `each` of them a dot."""
+    def _run(self, kernel, transport, values, own, outputs):
+        """Run a kernel over every dot and give the bytes of its `outputs`, pairs of a name and its bytes a dot."""
         if self.tlas is None:
             raise RuntimeError("Give the tracer a scene first.")
         spy = self.spy
@@ -163,11 +163,11 @@ class Tracer:
                             vars={"u": dict(values, row=row), **bindings})
         transport.release(encoder)
         encoder.global_barrier()
-        for back, name in zip(self.back, outputs):
+        for back, (name, each) in zip(self.back, outputs):
             encoder.copy_buffer(back, 0, bindings[name], 0, width * height * each)
         transport.submit(encoder.finish())
         self.device.wait_for_idle()
-        return [back.to_numpy()[:width * height * each].copy() for back, _ in zip(self.back, outputs)]
+        return [back.to_numpy()[:width * height * each].copy() for back, (_, each) in zip(self.back, outputs)]
 
     def close(self):
         """Let go of what lies on the card now; the tracer itself may live on until it is collected."""

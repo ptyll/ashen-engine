@@ -27,8 +27,6 @@ LAYERS = 4
 PACK_UNITS, PACK_BINDING = (11, 12, 13), 12
 # Where core.glsl reads what each dot sees of the sun. No other picture of a surface is bound there.
 SHADE_UNIT = 28
-# Where compose.frag reads what rough faces mirror of all around. Nothing else is bound there.
-GLOSS_UNIT = 34
 # The shade of the clouds is asked where the camera looks, no farther than this in metres. It may aim at the horizon.
 AIM = 100.0
 PACK = """#version 430
@@ -489,7 +487,7 @@ class Along:
     def draw(self, main, i, total):
         """Write the occlusion, bounce and reflection textures of one subframe, and hand compose.frag what rough
         faces mirror."""
-        from ..renderer import AT, _set
+        from ..renderer import AT, GLOSS_UNIT, _set
         r = self.renderer
         self._ready()
         self._hand_over()
@@ -505,9 +503,8 @@ class Along:
         r.reflections.write(seen.tobytes())
         if gloss is not None:
             if self.gloss is None:
-                self.gloss = r._keep(r.ctx.texture(r._size, 4, dtype="f2"))
+                self.gloss = r._keep(r.ctx.texture(r._size, 1, dtype="u4"))
                 self.gloss.filter = gl.NEAREST, gl.NEAREST
             self.gloss.write(gloss.tobytes())
             self.gloss.use(GLOSS_UNIT)
-            _set(r.programs["compose"], "glossMap", GLOSS_UNIT)
             _set(r.programs["compose"], "glossed", 1)

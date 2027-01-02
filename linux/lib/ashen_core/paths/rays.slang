@@ -58,7 +58,7 @@ StructuredBuffer<float4> drawn;       // four layers of the picture, rows from t
                                       // depth; normal and roughness; colour and metalness; sky light and mirror
 RWStructuredBuffer<uint2> around;     // half floats: bounced light, and how much is open
 RWStructuredBuffer<uint2> seen;       // half floats: what a mirror meets, and for what share of rays
-RWStructuredBuffer<uint2> gloss;      // half floats: what the rough face of a surface mirrors of all around
+RWStructuredBuffer<uint> gloss;       // what the rough face of a surface mirrors of all around, as packed() keeps it
 RWStructuredBuffer<float> shade;      // the share of the sun, or of the round lamp, that a dot sees
 
 // How many surfaces light from all around is followed over. From the third on, a ray that carries little goes on
@@ -326,6 +326,17 @@ uint2 halves(float4 v) {
     return uint2(h.x | (h.y << 16), h.z | (h.w << 16));
 }
 
+// Three numbers of one scale in 32 bits, as GL_RGB9_E5 keeps them: nine bits each and five for the scale they share.
+// The face's light is read back for every dot, and half floats would take twice as long to bring.
+uint packed(float3 c) {
+    c = clamp(c, 0.0, 65408.0);
+    const float top = max(c.r, max(c.g, c.b));
+    int e = max(int(asuint(top) >> 23) - 127, -16) + 16;
+    if (uint(top * asfloat(uint(151 - e) << 23) + 0.5) == 512u) ++e;    // rounding carries the largest a scale up
+    const uint3 m = uint3(c * asfloat(uint(151 - e) << 23) + 0.5);
+    return m.r | (m.g << 9) | (m.b << 18) | (uint(e) << 27);
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void walk(uint3 spot : SV_DispatchThreadID) {
@@ -334,7 +345,7 @@ void walk(uint3 spot : SV_DispatchThreadID) {
     const uint at = pixel.y * u.width + pixel.x;
     around[at] = halves(float4(0.0, 0.0, 0.0, 1.0));
     seen[at] = halves(float4(0.0));
-    gloss[at] = halves(float4(0.0));
+    gloss[at] = 0u;
     const float depth = layer(at, 0).w;
     const float4 normal = layer(at, 1);
     if (depth >= 1.0 || normal.w < 0.0) return;
@@ -421,7 +432,7 @@ void walk(uint3 spot : SV_DispatchThreadID) {
     // town under snow says so: there its colour goes above one.
     around[at] = halves(float4(sum * (1.0 - lost) / float(max(u.rays, 1u)) / max(takes, float3(1.0)) + kept, 1.0));
     // compose.frag adds it as it is: the face gives the light its own colour, whatever the body's.
-    gloss[at] = halves(float4(shine * (1.0 - saturate(material.a)) / float(max(u.rays, 1u)), 1.0));
+    gloss[at] = packed(shine * (1.0 - saturate(material.a)) / float(max(u.rays, 1u)));
 
     // What a mirror meets, for the surfaces that compose.frag asks it for.
     const float rough = normal.w;

@@ -58,6 +58,8 @@ SOURCE = Path(__file__).resolve().parents[2] / "core.glsl"
 PROGRAMS = {"caster": ("caster.vert", "caster.frag"), "sky": ("screen.vert", "sky.frag"),
             "surface": ("surface.vert", "surface.frag"), "post": ("screen.vert", "post.frag")}
 VEIL_UNIT = 32     # where integrate.frag reads what smoke lets through, over figures that paths light
+# Where compose.frag reads what rough faces mirror of all around, which rays find. Nothing else is bound there.
+GLOSS_UNIT = 34
 EXTRA = {"air": ("screen.vert", "air.frag"), "thick": ("surface.vert", "thick.frag"), "tint": ("caster.vert", "tint.frag")}  # built when a scene has some
 FILM = {"integrate": ("screen.vert", "integrate.frag"), "highlights": ("screen.vert", "highlights.frag")}
 SCREEN = {"light": ("screen.vert", "light.frag"), "ao": ("screen.vert", "ao.frag"), "ssr": ("screen.vert", "ssr.frag"),
@@ -1422,7 +1424,8 @@ class Renderer:
             if target is not None:
                 self.screen_targets[name] = self._keep(ctx.framebuffer([target]))
         units = dict(depthMap=5, directMap=6, ambientMap=7, normalMap=8, materialMap=9, mirrorMap=10,
-                     occlusionMap=11, reflectionMap=12, bounceMap=13, litMap=14, skyMap=15, hookMap=4, leanMap=3)
+                     occlusionMap=11, reflectionMap=12, bounceMap=13, litMap=14, skyMap=15, hookMap=4, leanMap=3,
+                     glossMap=GLOSS_UNIT)   # of whole numbers, so it must not share a unit with the pictures of colour
         if self._skin:
             self.softened = texture()
             self.screen_targets["skin"] = self._keep(ctx.framebuffer([self.softened]))

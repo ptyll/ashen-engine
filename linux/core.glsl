@@ -3727,8 +3727,13 @@ uniform sampler2D reflectionMap;
 uniform sampler2D bounceMap;
 uniform sampler2D hookMap;
 uniform sampler2D leanMap;
-uniform sampler2D glossMap;     // of a picture that rays light: what rough faces mirror of all around
+uniform usampler2D glossMap;    // of a picture that rays light: what rough faces mirror of all around
 uniform int glossed;
+
+vec3 coreGloss(ivec2 q) {       // as packed() of rays.slang keeps it
+    uint v = texelFetch(glossMap, q, 0).r;
+    return vec3(v & 511u, (v >> 9) & 511u, (v >> 18) & 511u) * uintBitsToFloat(((v >> 27) + 103u) << 23);
+}
 
 
 // The area light in a mirror, wider and dimmer the rougher it is.
@@ -3767,7 +3772,7 @@ void coreSmooth(ivec2 g, float depth, vec3 n, bool indirect, float rough,
             weight += w;
             if (glossed > 0) {
                 float near = w * exp(-sharp * float(i * i + j * j));
-                sheen += texelFetch(glossMap, q, 0).rgb * near;
+                sheen += coreGloss(q) * near;
                 sheened += near;
             }
             if (glossy) {
@@ -3780,7 +3785,7 @@ void coreSmooth(ivec2 g, float depth, vec3 n, bool indirect, float rough,
     open = weight > 0.0 ? occlusion / weight : texelFetch(occlusionMap, g, 0).r;
     if (indirect) bounce = weight > 0.0 ? bounce / weight : texelFetch(bounceMap, g, 0).rgb;
     if (glossy) seen = shared > 0.0 ? seen / shared : texelFetch(reflectionMap, g, 0);
-    if (glossed > 0) sheen = sheened > 0.0 ? sheen / sheened : texelFetch(glossMap, g, 0).rgb;
+    if (glossed > 0) sheen = sheened > 0.0 ? sheen / sheened : coreGloss(g);
 }
 
 void main() {
